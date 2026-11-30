@@ -1,0 +1,127 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Controllers\Controller;
+use App\Services\AuditLogger;
+use App\Services\CelebrationService;
+use App\Services\EmailService;
+use App\Services\LapseService;
+use App\Support\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+
+/** Email Center, Greetings (birthdays & anniversaries) and Anticipated Lapses. */
+class EngagementController extends Controller
+{
+    private function email(Request $r): EmailService
+    {
+        return new EmailService($r->user(), app(AuditLogger::class));
+    }
+
+    // ---- Email Center
+
+    public function drafts(Request $r): JsonResponse
+    {
+        return ApiResponse::success($this->email($r)->drafts($r->query()));
+    }
+
+    public function compose(Request $r): JsonResponse
+    {
+        return ApiResponse::created($this->email($r)->compose($r->all()));
+    }
+
+    public function updateDraft(Request $r, string $id): Response
+    {
+        $s = $this->email($r);
+        $s->updateDraft($s->find($id), $r->all());
+
+        return ApiResponse::noContent();
+    }
+
+    public function approve(Request $r, string $id): Response
+    {
+        $s = $this->email($r);
+        $s->approve($s->find($id), $r->input('scheduledFor'));
+
+        return ApiResponse::noContent();
+    }
+
+    public function reject(Request $r, string $id): Response
+    {
+        $s = $this->email($r);
+        $s->reject($s->find($id), $r->input('reason'));
+
+        return ApiResponse::noContent();
+    }
+
+    public function cancel(Request $r, string $id): Response
+    {
+        $s = $this->email($r);
+        $s->cancel($s->find($id));
+
+        return ApiResponse::noContent();
+    }
+
+    public function send(Request $r, string $id): Response
+    {
+        $s = $this->email($r);
+        $s->send($s->find($id));
+
+        return ApiResponse::noContent();
+    }
+
+    public function templates(Request $r): JsonResponse
+    {
+        return ApiResponse::success($this->email($r)->templates());
+    }
+
+    public function saveTemplate(Request $r): JsonResponse
+    {
+        return ApiResponse::success(EmailService::presentTemplate($this->email($r)->saveTemplate($r->all())));
+    }
+
+    public function removeTemplate(Request $r, string $id): Response
+    {
+        $this->email($r)->removeTemplate($id);
+
+        return ApiResponse::noContent();
+    }
+
+    public function reminderDraft(Request $r, string $installmentId): JsonResponse
+    {
+        return ApiResponse::success(EmailService::present($this->email($r)->prepareReminderDraft($installmentId)));
+    }
+
+    // ---- Greetings
+
+    public function celebrations(Request $r): JsonResponse
+    {
+        return ApiResponse::success((new CelebrationService($r->user(), $this->email($r)))->list($r->query()));
+    }
+
+    public function prepareGreeting(Request $r): JsonResponse
+    {
+        $d = (new CelebrationService($r->user(), $this->email($r)))->prepareGreeting((string) $r->input('key', ''));
+
+        return ApiResponse::success(EmailService::present($d));
+    }
+
+    // ---- Anticipated lapses (flag-only)
+
+    public function lapses(Request $r): JsonResponse
+    {
+        return ApiResponse::success((new LapseService($r->user()))->rows($r->query()));
+    }
+
+    public function followUps(Request $r, string $installmentId): JsonResponse
+    {
+        return ApiResponse::success((new LapseService($r->user()))->followUps($installmentId));
+    }
+
+    public function addFollowUp(Request $r, string $installmentId): JsonResponse
+    {
+        return ApiResponse::created((new LapseService($r->user()))->addFollowUp($installmentId, $r->all()));
+    }
+}

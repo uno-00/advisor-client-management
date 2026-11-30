@@ -1,0 +1,7 @@
+node_modules
+dist
+*.local
+.vite
+
+# OCR engine copied from node_modules by scripts/copy-ocr-assets.mjs
+public/ocr

@@ -1,0 +1,427 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { dayOffset, setClock } from '@/lib/manila';
+import { ApiError } from '@/services/http/errors';
+import { mockApi as api } from './index';
+import { getState, resetStore } from './store';
+
+beforeEach(() => {
+  setClock(() => new Date('2026-11-26T02:00:00Z'));
+  resetStore();
+});
+
+const fails = async (p: Promise<unknown>) => {
+  try {
+    await p;
+  } catch (e) {
+    return e as ApiError;
+  }
+  throw new Error('expected the call to fail');
+};
+
+describe('Premium Payments', () => {
+  it('lists with filters and a summary that matches the rows', async () => {
+    const all = await api.payments.listAll();
+    const overdue = await api.payments.listAll({ status: 'overdue' });
+    expect(overdue.length).toBeGreaterThan(0);
+    expect(overdue.every((r) => r.overdue)).toBe(true);
+    const summary = await api.payments.summary();
+    expect(summary.overdueCount).toBe(overdue.length);
+    expect(summary.counts.paid + summary.counts.overdue + summary.counts.partial + summary.counts.pending_verification + summary.counts.not_yet_due).toBe(all.length);
+  });
+
+  it('records a payment as unverified, then verifies it; a full verified payment marks the installment paid', async () => {
+    const row = (await api.payments.listAll({ status: 'not_yet_due' }))[0];
+    const pay = await api.payments.record(row.installmentId, { amountCents: row.balanceCents, date: dayOffset(0), method: 'gcash', reference: 'REF1' });
+    expect(pay.verified).toBe(false);
+    expect((await api.payments.listAll({ q: row.policyNumber })).find((r) => r.installmentId === row.installmentId)!.status).toBe('pending_verification');
+    await api.payments.verify(row.installmentId, pay.id);
+    expect((await api.payments.listAll({ q: row.policyNumber })).find((r) => r.installmentId === row.installmentId)!.status).toBe('paid');
+  });
+
+  it('a partial payment leaves a balance and clears the flag only when fully paid', async () => {
+    const row = (await api.payments.listAll({ status: 'overdue' }))[0];
+    const half = Math.floor(row.balanceCents / 2 / 100) * 100;
+    await api.payments.record(row.installmentId, { amountCents: half, date: dayOffset(0), method: 'bank_transfer' });
+    const after = (await api.payments.listAll({ q: row.policyNumber })).find((r) => r.installmentId === row.installmentId)!;
+    expect(after.status).toBe('partial');
+    expect(after.overdue).toBe(true);
+    expect(after.balanceCents).toBe(row.balanceCents - half);
+  });
+
+  it('validates amount, date and receipt, and never overpays', async () => {
+    const row = (await api.payments.listAll({ status: 'overdue' }))[0];
+    const base = { amountCents: row.balanceCents, date: dayOffset(0), method: 'gcash' as const };
+    expect((await fails(api.payments.record(row.installmentId, { ...base, amountCents: 0 }))).errors.amountCents).toBeTruthy();
+    expect((await fails(api.payments.record(row.installmentId, { ...base, amountCents: row.balanceCents + 100 }))).errors.amountCents[0]).toMatch(/more than the balance/);
+    expect((await fails(api.payments.record(row.installmentId, { ...base, date: dayOffset(2) }))).errors.date).toBeTruthy();
+    expect((await fails(api.payments.record(row.installmentId, { ...base, receipt: { name: 'x.exe.pdf', sizeBytes: 10, mimeType: 'application/pdf' } }))).errors.receipt).toBeTruthy();
+  });
+
+  it('only unverified payments can be removed, and a late premium never changes the policy status (BR-PRM-06)', async () => {
+    const row = (await api.payments.listAll({ status: 'overdue' }))[0];
+    const policy = getState().policies.find((p) => p.id === row.policyId)!;
+    expect(policy.status).toBe('in_force');
+    const pay = await api.payments.record(row.installmentId, { amountCents: 100_00, date: dayOffset(0), method: 'gcash' });
+    await api.payments.verify(row.installmentId, pay.id);
+    expect((await fails(api.payments.removePayment(row.installmentId, pay.id))).rule).toBe('BR-PRM-04');
+    expect(policy.status).toBe('in_force');
+  });
+});
+
+describe('Anticipated Lapses (flag only)', () => {
+  it('lists policies unpaid for at least the threshold, with a risk level, and counts match the sidebar badge', async () => {
+    const rows = await api.lapses.list();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.daysOverdue >= 5)).toBe(true);
+    expect(rows.every((r) => (r.daysOverdue >= 24 ? r.risk === 'critical' : r.risk === 'anticipated'))).toBe(true);
+    expect((await api.system.status()).anticipatedLapses).toBe(rows.length);
+  });
+
+  it('follow-ups are recorded with validation and never change the policy', async () => {
+    const row = (await api.lapses.list())[0];
+    expect((await fails(api.lapses.addFollowUp(row.installmentId, { channel: 'call', note: '' }))).errors.note).toBeTruthy();
+    expect((await fails(api.lapses.addFollowUp(row.installmentId, { channel: 'call', note: 'Spoke to client', promisedDate: dayOffset(-1) }))).errors.promisedDate).toBeTruthy();
+    await api.lapses.addFollowUp(row.installmentId, { channel: 'call', note: 'Spoke to client', promisedDate: dayOffset(3) });
+    const after = (await api.lapses.list()).find((r) => r.policyId === row.policyId)!;
+    expect(after.promisedDate).toBe(dayOffset(3));
+    expect(after.lastFollowUp?.note).toBe('Spoke to client');
+    expect(getState().policies.find((p) => p.id === row.policyId)!.status).toBe('in_force');
+  });
+
+  it('a lower threshold in Settings widens the list', async () => {
+    const before = (await api.lapses.list()).length;
+    const s = await api.settings.get();
+    await api.settings.updateAutomation({ ...s.automation, lapseThresholdDays: 1 });
+    expect((await api.lapses.list()).length).toBeGreaterThanOrEqual(before);
+  });
+});
+
+describe('Birthdays & Anniversaries', () => {
+  it('lists upcoming celebrations in date order, filtered by type and month', async () => {
+    const rows = await api.celebrations.list({ withinDays: 30 });
+    expect(rows.length).toBeGreaterThan(0);
+    expect([...rows].sort((a, b) => a.date.localeCompare(b.date)).map((r) => r.key)).toEqual(rows.map((r) => r.key));
+    expect((await api.celebrations.list({ type: 'birthday', withinDays: 365 })).every((r) => r.kind === 'birthday')).toBe(true);
+    const m = await api.celebrations.list({ month: 12 });
+    expect(m.every((r) => r.date.slice(5, 7) === '12')).toBe(true);
+  });
+
+  it('prepares one greeting draft per occasion, awaiting approval, never sent', async () => {
+    const row = (await api.celebrations.list({ type: 'birthday', withinDays: 30 }))[0];
+    const d1 = await api.celebrations.prepareGreeting(row.key);
+    const d2 = await api.celebrations.prepareGreeting(row.key);
+    expect(d2.id).toBe(d1.id);
+    expect(d1.status).toBe('pending_approval');
+    expect(d1.sentAt).toBeUndefined();
+    expect(d1.body).not.toMatch(/{{/);
+    const again = (await api.celebrations.list({ type: 'birthday', withinDays: 30 })).find((r) => r.key === row.key)!;
+    expect(again.draftStatus).toBe('pending_approval');
+    expect(await fails(api.celebrations.prepareGreeting('birthday:nobody:2030-01-01'))).toBeInstanceOf(ApiError);
+  });
+});
+
+describe('Policy Review', () => {
+  it('schedules, completes and reopens with rules', async () => {
+    const r = (await api.reviews.list({ status: 'to_schedule' }))[0];
+    expect((await fails(api.reviews.schedule(r.id, dayOffset(-1)))).errors.date).toBeTruthy();
+    await api.reviews.schedule(r.id, dayOffset(2));
+    expect((await fails(api.reviews.complete(r.id, { outcome: '' }))).errors.outcome).toBeTruthy();
+    await api.reviews.complete(r.id, { outcome: 'Coverage adequate' });
+    const done = (await api.reviews.list()).find((x) => x.id === r.id)!;
+    expect(done.status).toBe('completed');
+    expect((await fails(api.reviews.skip(r.id, 'no longer needed'))).rule).toBe('BR-REV-01');
+    await api.reviews.reopen(r.id);
+    expect((await api.reviews.list()).find((x) => x.id === r.id)!.status).toBe('to_schedule');
+  });
+
+  it('flags overdue reviews and blocks a second open review for the same policy', async () => {
+    expect((await api.reviews.list({ status: 'overdue' })).length).toBeGreaterThan(0);
+    const open = (await api.reviews.list({ status: 'to_schedule' }))[0];
+    expect((await fails(api.reviews.create({ policyId: open.policyId, dueDate: dayOffset(10) }))).errors.policyId[0]).toMatch(/open review/);
+  });
+});
+
+describe('Policy Delivery', () => {
+  it('moves for delivery → scheduled → delivered → signed, in order', async () => {
+    const d = (await api.deliveries.list({ status: 'for_delivery' }))[0];
+    expect((await fails(api.deliveries.attachSigned(d.id, { name: 'a.pdf', sizeBytes: 10, mimeType: 'application/pdf' }))).rule).toBe('BR-DLV-02');
+    await api.deliveries.schedule(d.id, { date: dayOffset(1), method: 'in_person' });
+    expect((await fails(api.deliveries.markDelivered(d.id, dayOffset(3)))).errors.date).toBeTruthy();
+    await api.deliveries.markDelivered(d.id, dayOffset(0));
+    expect((await fails(api.deliveries.attachSigned(d.id, { name: 'bad.exe.pdf', sizeBytes: 10, mimeType: 'application/pdf' }))).errors.file).toBeTruthy();
+    await api.deliveries.attachSigned(d.id, { name: 'signed.pdf', sizeBytes: 1000, mimeType: 'application/pdf' });
+    expect((await api.deliveries.list()).find((x) => x.id === d.id)).toMatchObject({ status: 'signed_returned', signedDocumentName: 'signed.pdf' });
+  });
+});
+
+describe('After Sales', () => {
+  it('creates, completes, reopens and removes follow-ups with validation', async () => {
+    const policy = getState().policies[0];
+    expect((await fails(api.afterSales.create({ clientId: 'nope', type: 'check_in', dueDate: dayOffset(1) }))).errors.clientId).toBeTruthy();
+    expect((await fails(api.afterSales.create({ clientId: policy.ownerId, policyId: getState().policies.find((p) => p.ownerId !== policy.ownerId)!.id, type: 'check_in', dueDate: dayOffset(1) }))).errors.policyId).toBeTruthy();
+    const { id } = await api.afterSales.create({ clientId: policy.ownerId, policyId: policy.id, type: 'check_in', dueDate: dayOffset(-1), notes: 'Annual check-in' });
+    expect((await api.afterSales.list({ status: 'overdue' })).some((a) => a.id === id)).toBe(true);
+    await api.afterSales.complete(id, 'Done by phone');
+    expect((await fails(api.afterSales.complete(id))).rule).toBe('BR-AFS-01');
+    await api.afterSales.reopen(id);
+    await api.afterSales.remove(id);
+    expect((await api.afterSales.list()).some((a) => a.id === id)).toBe(false);
+  });
+});
+
+describe('New Business', () => {
+  it('enforces requirements before approval and approval before issue', async () => {
+    const client = getState().clients.find((c) => c.status === 'active')!;
+    const { id } = await api.newBusiness.create({ clientId: client.id, productName: 'Health Shield Plus', productType: 'health', apeCents: 50_000_00 });
+    expect((await fails(api.newBusiness.setStage(id, 'approved'))).rule).toBe('BR-NB-02');
+    expect((await fails(api.newBusiness.setStage(id, 'issued'))).rule).toBe('BR-NB-03');
+    const nb = (await api.newBusiness.list()).find((n) => n.id === id)!;
+    for (const r of nb.requirements.filter((x) => x.required)) await api.newBusiness.toggleRequirement(id, r.id);
+    await api.newBusiness.setStage(id, 'underwriting');
+    await api.newBusiness.setStage(id, 'approved');
+    expect((await fails(api.newBusiness.setStage(id, 'requirements'))).rule).toBe('BR-NB-01');
+    await api.newBusiness.setStage(id, 'issued');
+    expect((await fails(api.newBusiness.toggleRequirement(id, nb.requirements[0].id))).rule).toBe('BR-NB-01');
+  });
+
+  it('does not ask for proof of income, and a healthy client needs no medical exam to be approved', async () => {
+    const client = getState().clients.find((c) => c.status === 'active')!;
+    const { id } = await api.newBusiness.create({ clientId: client.id, productName: 'Whole Life Protect', productType: 'life', apeCents: 60_000_00 });
+    const nb = (await api.newBusiness.list()).find((n) => n.id === id)!;
+    expect(nb.requirements.map((r) => r.label)).toEqual(['Signed application', 'Valid ID', 'Medical exam results', 'Initial premium paid']);
+    expect(nb.requirements.some((r) => /income/i.test(r.label))).toBe(false);
+    const medical = nb.requirements.find((r) => r.key === 'medical')!;
+    expect(medical.required).toBe(false);
+    expect(nb.neededCount).toBe(3);
+    // A not-needed item can't be ticked.
+    expect((await fails(api.newBusiness.toggleRequirement(id, medical.id))).rule).toBe('BR-NB-04');
+    for (const r of nb.requirements.filter((x) => x.required)) await api.newBusiness.toggleRequirement(id, r.id);
+    await api.newBusiness.setStage(id, 'approved'); // no medical exam needed
+    expect((await api.newBusiness.list()).find((n) => n.id === id)!.stage).toBe('approved');
+  });
+
+  it('when a medical exam is needed, approval waits for it; switching it off again unblocks', async () => {
+    const client = getState().clients.find((c) => c.status === 'active')!;
+    const { id } = await api.newBusiness.create({ clientId: client.id, productName: 'Critical Illness Cover', productType: 'health', apeCents: 40_000_00, medicalExamRequired: true });
+    let nb = (await api.newBusiness.list()).find((n) => n.id === id)!;
+    expect(nb.requirements.find((r) => r.key === 'medical')!.required).toBe(true);
+    expect(nb.neededCount).toBe(4);
+    for (const r of nb.requirements.filter((x) => x.key !== 'medical')) await api.newBusiness.toggleRequirement(id, r.id);
+    expect((await fails(api.newBusiness.setStage(id, 'approved'))).rule).toBe('BR-NB-02');
+
+    await api.newBusiness.setMedicalRequired(id, false); // e.g. insurer waived it
+    nb = (await api.newBusiness.list()).find((n) => n.id === id)!;
+    expect(nb.receivedCount).toBe(3);
+    expect(nb.neededCount).toBe(3);
+    await api.newBusiness.setStage(id, 'approved');
+    await api.newBusiness.setStage(id, 'issued');
+    expect((await fails(api.newBusiness.setMedicalRequired(id, true))).rule).toBe('BR-NB-01');
+  });
+
+  it('seed data: no proof of income anywhere, and some applicants need a medical exam while others do not', () => {
+    const all = getState().newBusiness;
+    expect(all.flatMap((n) => n.requirements).some((r) => /income/i.test(r.label))).toBe(false);
+    const med = all.map((n) => n.requirements.find((r) => r.key === 'medical')!);
+    expect(med.some((m) => m.required)).toBe(true);
+    expect(med.some((m) => !m.required)).toBe(true);
+    expect(med.filter((m) => !m.required).every((m) => !m.received)).toBe(true);
+  });
+
+  it('validates new applications', async () => {
+    const e = await fails(api.newBusiness.create({ clientId: 'nope', productName: '', productType: 'life', apeCents: 5 }));
+    expect(Object.keys(e.errors)).toEqual(expect.arrayContaining(['clientId', 'productName', 'apeCents']));
+  });
+});
+
+describe('Pipeline', () => {
+  it('moves opportunities, updates probability, and needs a reason to close as lost', async () => {
+    const o = (await api.pipeline.list()).find((x) => x.stage === 'lead')!;
+    await api.pipeline.move(o.id, 'presentation');
+    expect((await api.pipeline.list()).find((x) => x.id === o.id)).toMatchObject({ stage: 'presentation', probability: 50 });
+    expect((await fails(api.pipeline.move(o.id, 'closed_lost'))).errors.reason).toBeTruthy();
+    await api.pipeline.move(o.id, 'closed_lost', 'Chose another advisor');
+    expect((await api.pipeline.list()).find((x) => x.id === o.id)).toMatchObject({ stage: 'closed_lost', lostReason: 'Chose another advisor', probability: 0 });
+    await api.pipeline.move(o.id, 'follow_up');
+    expect((await api.pipeline.list()).find((x) => x.id === o.id)!.lostReason).toBeUndefined();
+  });
+
+  it('creates and validates opportunities', async () => {
+    const client = getState().clients[0];
+    expect((await fails(api.pipeline.create({ clientId: client.id, title: 'x', expectedPremiumCents: 10, stage: 'lead' }))).errors.title).toBeTruthy();
+    const { id } = await api.pipeline.create({ clientId: client.id, title: 'Retirement plan', expectedPremiumCents: 120_000_00, stage: 'lead' });
+    expect((await api.pipeline.list()).some((x) => x.id === id)).toBe(true);
+  });
+});
+
+describe('Tasks list', () => {
+  it('filters by status, category, priority and search', async () => {
+    const pending = await api.tasks.list({ status: 'pending' });
+    expect(pending.every((t) => t.status === 'Pending')).toBe(true);
+    expect(pending.map((t) => t.dueDate)).toEqual([...pending.map((t) => t.dueDate)].sort());
+    expect((await api.tasks.list({ category: 'Delivery' })).every((t) => t.category === 'Delivery')).toBe(true);
+    expect((await api.tasks.list({ priority: 'High' })).every((t) => t.priority === 'High')).toBe(true);
+    expect((await api.tasks.list({ q: 'zzzz-none' })).length).toBe(0);
+  });
+});
+
+describe('Email Center (BR-SAFE-02)', () => {
+  it('composes drafts per recipient, renders placeholders and never sends', async () => {
+    const clients = getState().clients.filter((c) => c.status === 'active').slice(0, 3);
+    const drafts = await api.email.compose({ clientIds: clients.map((c) => c.id), subject: 'Hello {{first_name}}', body: 'Hi {{first_name}}, from {{advisor_name}}' });
+    expect(drafts).toHaveLength(3);
+    expect(drafts.every((d) => d.status === 'pending_approval' && !d.sentAt)).toBe(true);
+    expect(drafts[0].subject).toBe(`Hello ${clients[0].firstName}`);
+    expect(drafts[0].body).toContain(getState().settings.profile.name);
+  });
+
+  it('rejects bad input: no recipients, unknown placeholders, missing policy for policy placeholders', async () => {
+    const c = getState().clients.find((x) => x.status === 'active')!;
+    expect((await fails(api.email.compose({ clientIds: [], subject: 's', body: 'b' }))).errors.clientIds).toBeTruthy();
+    expect((await fails(api.email.compose({ clientIds: [c.id], subject: 's', body: 'Hi {{firstname}}' }))).errors.body[0]).toMatch(/Unknown placeholder/);
+    const none = getState().clients.find((x) => x.status === 'prospect' && x.email)!;
+    expect((await fails(api.email.compose({ clientIds: [none.id], subject: 's', body: 'Policy {{policy_number}}' }))).errors.body[0]).toMatch(/no active policy/);
+  });
+
+  it('cannot send before approval; approve → send; rejected drafts stay rejected', async () => {
+    const c = getState().clients.find((x) => x.status === 'active')!;
+    const [d] = await api.email.compose({ clientIds: [c.id], subject: 'Hi', body: 'Body' });
+    expect((await fails(api.email.send(d.id))).rule).toBe('BR-SAFE-02');
+    await api.email.approve(d.id, { scheduledFor: dayOffset(1) });
+    await api.email.send(d.id);
+    const sent = (await api.email.drafts({ status: 'sent' })).find((x) => x.id === d.id)!;
+    expect(sent.sentAt).toBeTruthy();
+    expect((await fails(api.email.updateDraft(d.id, { subject: 'x', body: 'y' }))).rule).toBe('BR-EML-01');
+
+    const [r] = await api.email.compose({ clientIds: [c.id], subject: 'Hi', body: 'Body' });
+    await api.email.reject(r.id, 'Not now');
+    expect((await fails(api.email.approve(r.id))).rule).toBe('BR-EML-01');
+  });
+
+  it('pending approvals count follows the drafts, and templates validate uniqueness', async () => {
+    const before = (await api.system.status()).pendingApprovals;
+    const c = getState().clients.find((x) => x.status === 'active')!;
+    await api.email.compose({ clientIds: [c.id], subject: 'Hi', body: 'Body' });
+    expect((await api.system.status()).pendingApprovals).toBe(before + 1);
+    const t = await api.email.saveTemplate({ name: 'My template', category: 'general', subject: 'S', body: 'B {{first_name}}' });
+    expect((await fails(api.email.saveTemplate({ name: 'my TEMPLATE', category: 'general', subject: 'S', body: 'B' }))).errors.name).toBeTruthy();
+    await api.email.removeTemplate(t.id);
+    expect((await api.email.templates()).some((x) => x.id === t.id)).toBe(false);
+  });
+});
+
+describe('Reports', () => {
+  it('computes every figure from the data and respects the range', async () => {
+    const r6 = await api.reports.overview(6);
+    const r12 = await api.reports.overview(12);
+    expect(r6.salesByMonth).toHaveLength(6);
+    expect(r12.salesByMonth).toHaveLength(12);
+    expect(r12.kpis.apeIssuedCents).toBeGreaterThanOrEqual(r6.kpis.apeIssuedCents);
+    expect(r6.kpis.apeIssuedCents).toBe(r6.salesByMonth.reduce((s, m) => s + m.apeCents, 0));
+    expect(r6.kpis.collectionRate).toBeGreaterThan(0);
+    expect(r6.kpis.collectionRate).toBeLessThanOrEqual(100);
+    expect(r6.pipelineByStage).toHaveLength(8);
+    expect(r6.policiesByStatus.reduce((s, p) => s + p.count, 0)).toBe(getState().policies.length);
+  });
+
+  it('follows changes: a new target and a new policy show up', async () => {
+    await api.settings.updateTarget(2_000_000_00);
+    expect((await api.reports.overview(3)).salesByMonth[0].targetCents).toBe(2_000_000_00);
+  });
+});
+
+describe('Settings', () => {
+  it('validates the profile and automation rules, and approval is always required', async () => {
+    const s = await api.settings.get();
+    expect((await fails(api.settings.updateProfile({ ...s.profile, email: 'nope', phone: '123' }))).errors).toMatchObject({ email: expect.any(Array), phone: expect.any(Array) });
+    const bad = await fails(api.settings.updateAutomation({ ...s.automation, birthdays: { enabled: true, days: [] }, lapseThresholdDays: 0 }));
+    expect(Object.keys(bad.errors)).toEqual(expect.arrayContaining(['birthdays', 'lapseThresholdDays']));
+    await api.settings.updateAutomation({ ...s.automation, premiumReminders: { enabled: true, days: [0, 7, 15] } });
+    const after = await api.settings.get();
+    expect(after.automation.premiumReminders.days).toEqual([15, 7, 0]);
+    expect(after.automation.requireApproval).toBe(true);
+  });
+
+  it('import: previews without writing, skips duplicates, reports errors, never overwrites', async () => {
+    const existing = getState().clients[0];
+    const rows = [
+      { firstName: 'Nina', lastName: 'Reyes', phone: '09181112222', email: 'nina@example.test', birthDate: '1990-05-05', status: 'active' as const },
+      { firstName: existing.firstName, lastName: 'Other', phone: existing.phone, email: '', birthDate: '1991-01-01', status: 'active' as const },
+      { firstName: '', lastName: 'Bad', phone: '12', email: 'x', birthDate: '', status: 'active' as const },
+      { firstName: 'Nina', lastName: 'Again', phone: '09181112222', email: '', birthDate: '', status: 'prospect' as const },
+    ];
+    const before = getState().clients.length;
+    const preview = await api.settings.previewImport(rows);
+    expect(preview).toMatchObject({ total: 4, create: 1, duplicate: 2, error: 1 });
+    expect(getState().clients.length).toBe(before);
+    const job = await api.settings.runImport('test.csv', rows);
+    expect(job).toMatchObject({ created: 1, skipped: 2, errors: 1, status: 'completed_with_errors' });
+    expect(getState().clients.length).toBe(before + 1);
+    expect(getState().clients.find((c) => c.id === existing.id)!.lastName).toBe(existing.lastName);
+    expect((await fails(api.settings.previewImport([]))).errors.file).toBeTruthy();
+  });
+
+  it('backups include the data and are logged; password rules apply; audit is newest first', async () => {
+    const { record, json } = await api.settings.createBackup();
+    expect(record.sizeBytes).toBeGreaterThan(1000);
+    expect(JSON.parse(json).clients.length).toBe(getState().clients.length);
+    expect((await api.settings.backups())[0].id).toBe(record.id);
+    expect((await fails(api.settings.changePassword({ current: 'abcdef', next: 'short' }))).errors.next).toBeTruthy();
+    expect((await fails(api.settings.changePassword({ current: 'abcdef', next: 'onlyletterslong' }))).errors.next).toBeTruthy();
+    await api.settings.changePassword({ current: 'abcdef', next: 'LongEnough12' });
+    const audit = await api.settings.audit();
+    expect([...audit].sort((a, b) => b.at.localeCompare(a.at)).map((a) => a.id)).toEqual(audit.map((a) => a.id));
+  });
+});
+
+describe('Client updates (one message to many clients)', () => {
+  const png = { name: 'fund-chart.png', sizeBytes: 2000, mimeType: 'image/png', url: 'data:image/png;base64,iVBORw0KGgo=' };
+  const someClients = () => getState().clients.filter((c) => c.status === 'active' && c.email && !c.archivedAt).slice(0, 5).map((c) => c.id);
+
+  it('has a sent example and a draft in the sample data', async () => {
+    const list = await api.clientUpdates.list();
+    expect(list.some((u) => u.status === 'sent')).toBe(true);
+    expect(list.some((u) => u.status === 'draft')).toBe(true);
+  });
+
+  it('saves a draft with a picture, then sends it only when confirmed', async () => {
+    const draft = await api.clientUpdates.save({ subject: 'Fund value update', body: 'Hi {{first_name}}, from {{advisor_name}}', image: png, recipientIds: someClients() });
+    expect(draft.status).toBe('draft');
+    expect(draft.image?.name).toBe('fund-chart.png');
+    expect((await fails(api.clientUpdates.send(draft.id, { confirmed: false }))).rule).toBe('BR-SAFE-02');
+    const sent = await api.clientUpdates.send(draft.id, { confirmed: true });
+    expect(sent.status).toBe('sent');
+    expect(sent.sentAt).toBeTruthy();
+    // Sent updates are history: no edit, no delete, no second send.
+    expect((await fails(api.clientUpdates.save({ id: draft.id, subject: 'x', body: 'y', recipientIds: [] }))).rule).toBe('BR-EML-01');
+    expect((await fails(api.clientUpdates.remove(draft.id))).rule).toBe('BR-EML-01');
+    expect((await fails(api.clientUpdates.send(draft.id, { confirmed: true }))).rule).toBe('BR-EML-01');
+  });
+
+  it('validates text, placeholders, picture type and size', async () => {
+    const ids = someClients();
+    expect(Object.keys((await fails(api.clientUpdates.save({ subject: '', body: '', recipientIds: ids }))).errors)).toEqual(expect.arrayContaining(['subject', 'body']));
+    expect((await fails(api.clientUpdates.save({ subject: 'S', body: 'Policy {{policy_number}}', recipientIds: ids }))).errors.body[0]).toMatch(/Only \{\{first_name\}\}/);
+    expect((await fails(api.clientUpdates.save({ subject: 'S', body: 'Hi {{firstname}}', recipientIds: ids }))).errors.body[0]).toMatch(/Unknown placeholder/);
+    expect((await fails(api.clientUpdates.save({ subject: 'S', body: 'B', image: { ...png, name: 'chart.pdf', mimeType: 'application/pdf' }, recipientIds: ids }))).errors.image[0]).toMatch(/JPG or PNG/);
+    expect((await fails(api.clientUpdates.save({ subject: 'S', body: 'B', image: { ...png, sizeBytes: 6 * 1024 * 1024 }, recipientIds: ids }))).errors.image).toBeTruthy();
+    expect((await fails(api.clientUpdates.save({ subject: 'S', body: 'B', image: { ...png, url: 'javascript:alert(1)' }, recipientIds: ids }))).errors.image[0]).toMatch(/could not be read/);
+  });
+
+  it('refuses recipients without an email, and sending with nobody selected', async () => {
+    const c = getState().clients.find((x) => x.status === 'active')!;
+    c.email = '';
+    expect((await fails(api.clientUpdates.save({ subject: 'S', body: 'B', recipientIds: [c.id] }))).errors.recipientIds[0]).toMatch(/no email/);
+    const empty = await api.clientUpdates.save({ subject: 'S', body: 'B', recipientIds: [] });
+    expect((await fails(api.clientUpdates.send(empty.id, { confirmed: true }))).errors.recipientIds).toBeTruthy();
+    await api.clientUpdates.remove(empty.id);
+    expect((await api.clientUpdates.list()).some((u) => u.id === empty.id)).toBe(false);
+  });
+});
+
+describe('After Sales types', () => {
+  it('uses "customer info update" instead of "beneficiary update"', () => {
+    const types = new Set(getState().afterSales.map((a) => a.type as string));
+    expect(types.has('beneficiary_update')).toBe(false);
+    expect(types.has('customer_info_update')).toBe(true);
+  });
+});

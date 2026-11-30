@@ -1,0 +1,259 @@
+@import 'tailwindcss';
+
+/* `dark:` utilities follow the in-app toggle (data-theme on <html>), not the OS setting. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
+ * AdvisorDesk dark theme.
+ * The app's components use Tailwind's slate / red / amber / emerald / sky scales by *role*
+ * (slate-900 = primary text, slate-50 = subtle surface, red-50 = error tint, red-700 = error text…).
+ * Remapping those scales here turns every screen dark consistently, without touching each component:
+ * light steps become dark surfaces and dark steps become light text.
+ * One calm accent (soft rose) is used sparingly for primary actions, links and focus.
+ */
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Surfaces */
+  --color-canvas: #0c0e12; /* page background */
+  --color-surface: #12151b; /* cards, panels */
+  --color-field: #0f1116; /* form inputs (slightly recessed) */
+  --color-sidebar: #0f1116; /* navigation sidebar */
+  --color-line: #232832; /* borders and dividers */
+
+  /* Neutral scale, inverted for dark (cool gray) */
+  --color-slate-50: #171a21;
+  --color-slate-100: #1d2129;
+  --color-slate-200: #272c36;
+  --color-slate-300: #363c48;
+  --color-slate-400: #7d8597;
+  --color-slate-500: #8d95a6;
+  --color-slate-600: #a6adbb;
+  --color-slate-700: #c0c6d1;
+  --color-slate-800: #d7dce4;
+  --color-slate-900: #eceff4;
+  --color-slate-950: #f7f8fa;
+
+  /* Structure scale (historic name "navy"): neutral tints for selection, soft rose for links */
+  --color-navy-50: #1c202b;
+  --color-navy-100: #252a37;
+  --color-navy-200: #c3c9d6;
+  --color-navy-300: #959dae;
+  --color-navy-400: #7d8597;
+  --color-navy-500: #e5646c;
+  --color-navy-600: #ee8d93;
+  --color-navy-700: #f1a7ab;
+  --color-navy-800: #f6c6c9;
+  --color-navy-900: #0f1116;
+  --color-navy-950: #050608;
+
+  /* Accent scale (historic name "gold"): a single soft rose, not a loud red */
+  --color-gold-50: #2a1719;
+  --color-gold-100: #3a1e22;
+  --color-gold-200: #5c2c32;
+  --color-gold-300: #f0a3a7;
+  --color-gold-400: #d95962;
+  --color-gold-500: #c9474f;
+  --color-gold-600: #ea8a90;
+
+  /* Status scales: dark tints for backgrounds, light steps for text */
+  --color-red-50: #2a1416;
+  --color-red-100: #3b1a1e;
+  --color-red-200: #5a2329;
+  --color-red-300: #f3a5a9;
+  --color-red-400: #dc5058;
+  --color-red-500: #cf3f48;
+  --color-red-600: #f07178;
+  --color-red-700: #f59ca0;
+  --color-red-800: #f8c1c3;
+  --color-red-900: #fbe0e1;
+
+  --color-amber-50: #261e0e;
+  --color-amber-100: #3a2c10;
+  --color-amber-200: #4d3a14;
+  --color-amber-300: #f0c46a;
+  --color-amber-400: #d9a23a;
+  --color-amber-500: #d4962a;
+  --color-amber-600: #e0a93f;
+  --color-amber-700: #f0bd55;
+  --color-amber-800: #f6cf7a;
+  --color-amber-900: #fae3a8;
+
+  --color-emerald-50: #0f241c;
+  --color-emerald-100: #133426;
+  --color-emerald-200: #1a4a36;
+  --color-emerald-300: #6fd6a8;
+  --color-emerald-400: #3fbf88;
+  --color-emerald-500: #1f9d6b;
+  --color-emerald-600: #45c48d;
+  --color-emerald-700: #6fd6a8;
+  --color-emerald-800: #9ee6c4;
+  --color-emerald-900: #cdf3e0;
+
+  --color-sky-50: #0f2130;
+  --color-sky-100: #133047;
+  --color-sky-700: #7fc8f5;
+
+  --color-teal-50: #0d2624;
+  --color-teal-100: #123430;
+  --color-teal-600: #229c8e;
+  --color-teal-700: #5fd3c4;
+
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.05), 0 18px 48px -12px rgba(0, 0, 0, 0.7), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+:root {
+  /* Native controls (date pickers, selects, scrollbars) follow the theme. */
+  color-scheme: dark;
+  --scrollbar: #363c48;
+  --selection: rgba(229, 100, 108, 0.35);
+}
+
+/*
+ * Light mode: the same roles, light values. Toggled from the top bar (data-theme on <html>).
+ */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --scrollbar: #cbd5e1;
+  --selection: rgba(201, 71, 79, 0.2);
+
+  --color-canvas: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-field: #ffffff;
+  --color-sidebar: #ffffff;
+  --color-line: #e5e7eb;
+
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #646e7f;
+  --color-slate-500: #5b6678;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+
+  --color-navy-50: #f3f4f7;
+  --color-navy-100: #e7e9ef;
+  --color-navy-500: #c9474f;
+  --color-navy-600: #b23d45;
+  --color-navy-700: #9a333b;
+  --color-navy-800: #7f2a31;
+
+  --color-gold-50: #fdf2f3;
+  --color-gold-100: #fbe4e6;
+  --color-gold-200: #f5c6ca;
+  --color-gold-400: #b23d45;
+  --color-gold-500: #c9474f;
+  --color-gold-600: #a3363e;
+
+  --color-red-50: #fef2f2;
+  --color-red-100: #fee2e2;
+  --color-red-200: #fecaca;
+  --color-red-300: #fca5a5;
+  --color-red-400: #b91c1c;
+  --color-red-500: #dc2626;
+  --color-red-600: #dc2626;
+  --color-red-700: #b91c1c;
+  --color-red-800: #991b1b;
+  --color-red-900: #7f1d1d;
+
+  --color-amber-50: #fffbeb;
+  --color-amber-100: #fef3c7;
+  --color-amber-200: #fde68a;
+  --color-amber-300: #fcd34d;
+  --color-amber-400: #f59e0b;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-amber-700: #b45309;
+  --color-amber-800: #92400e;
+  --color-amber-900: #78350f;
+
+  --color-emerald-50: #ecfdf5;
+  --color-emerald-100: #d1fae5;
+  --color-emerald-200: #a7f3d0;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --color-emerald-700: #047857;
+  --color-emerald-800: #065f46;
+  --color-emerald-900: #064e3b;
+
+  --color-sky-50: #f0f9ff;
+  --color-sky-100: #e0f2fe;
+  --color-sky-700: #0369a1;
+
+  --color-teal-50: #f0fdfa;
+  --color-teal-100: #ccfbf1;
+  --color-teal-600: #0d9488;
+  --color-teal-700: #0f766e;
+
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.18), 0 2px 6px rgba(16, 24, 40, 0.06);
+}
+
+@layer base {
+  /* Focus-ring offsets blend into the dark surface instead of showing a white halo. */
+  *,
+  ::before,
+  ::after {
+    --tw-ring-offset-color: var(--color-surface);
+  }
+  ::selection {
+    background: var(--selection);
+  }
+  select option {
+    background: var(--color-surface);
+    color: var(--color-slate-900);
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-canvas);
+  color: var(--color-slate-900);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-fade-in { animation: fade-in 150ms ease-out; }
+.animate-pop-in { animation: pop-in 160ms ease-out; }
+.animate-slide-up { animation: slide-up 220ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-pop-in,
+  .animate-slide-up { animation: none; }
+}
+
+.recharts-wrapper *:focus {
+  outline: none;
+}

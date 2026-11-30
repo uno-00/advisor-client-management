@@ -1,0 +1,187 @@
+// Mock Email Center. Nothing is ever sent without the advisor's approval (BR-SAFE-02, BR-EML-01), and in Stage A
+// "send" is a simulation: no email leaves this computer.
+import type { EmailApi } from '@/services/contracts';
+import type { Client, EmailDraft } from '@/types/domain';
+import type { ComposeInput, DraftRow, TemplateInput } from '@/types/modules';
+import { daysFromToday, isValidISODate, todayManila } from '@/lib/manila';
+import { formatPeso } from '@/lib/money';
+import { balanceCents } from '@/lib/premiums';
+import { isActivePolicy } from '@/lib/policyRules';
+import { renderTemplate, unknownPlaceholders } from '@/lib/templates';
+import { formatDate, uid } from '@/lib/utils';
+import { simulate } from './db';
+import { clientById, clientName, invalid, notFound, rule } from './common';
+import { getState, pushActivity, pushAudit } from './store';
+
+const TEMPLATE_CATEGORIES = ['birthday', 'anniversary', 'premium_reminder', 'policy_review', 'delivery', 'after_sales', 'general'];
+
+const toRow = (d: EmailDraft): DraftRow => ({ ...d, clientName: clientName(d.clientId) });
+
+function checkText(subject: string, body: string): Record<string, string[]> {
+  const e: Record<string, string[]> = {};
+  if (!subject.trim()) e.subject = ['Enter a subject.'];
+  else if (subject.length > 150) e.subject = ['Keep the subject under 150 characters.'];
+  if (!body.trim()) e.body = ['Write the message.'];
+  else if (body.length > 5000) e.body = ['Keep the message under 5,000 characters.'];
+  const unknown = unknownPlaceholders(`${subject}\n${body}`);
+  if (unknown.length && !e.body) e.body = [`Unknown placeholder: ${unknown.map((u) => `{{${u}}}`).join(', ')}.`];
+  return e;
+}
+
+/** Values for the policy-related placeholders: the client's next unpaid installment, else their first active policy. */
+function policyVars(client: Client) {
+  const s = getState();
+  const active = s.policies.filter((p) => p.ownerId === client.id && isActivePolicy(p.status));
+  const ids = new Set(active.map((p) => p.id));
+  const unpaid = s.installments.filter((i) => ids.has(i.policyId) && balanceCents(i) > 0 && !i.waived).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+  const policy = unpaid ? active.find((p) => p.id === unpaid.policyId) : active[0];
+  if (!policy) return null;
+  return { policy_number: policy.policyNumber, due_date: unpaid ? formatDate(unpaid.dueDate) : '', amount: formatPeso(unpaid ? balanceCents(unpaid) : policy.premiumCents) };
+}
+
+function find(id: string): EmailDraft {
+  const d = getState().drafts.find((x) => x.id === id);
+  if (!d) throw notFound('Draft');
+  return d;
+}
+
+const needsPending = (d: EmailDraft) => {
+  if (d.status !== 'pending_approval') throw rule('BR-EML-01', 'Only drafts waiting for approval can be changed this way.');
+};
+
+export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
+  drafts: (params = {}) =>
+    simulate(() => {
+      const q = params.q?.trim().toLowerCase();
+      return getState()
+        .drafts.map(toRow)
+        .filter((d) => !params.status || params.status === 'all' || d.status === params.status)
+        .filter((d) => !q || `${d.clientName} ${d.subject}`.toLowerCase().includes(q))
+        .sort((a, b) => (b.sentAt ?? b.createdAt).localeCompare(a.sentAt ?? a.createdAt));
+    }, 300),
+
+  compose: (input: ComposeInput) =>
+    simulate(() => {
+      const s = getState();
+      const e = checkText(input.subject, input.body);
+      if (!input.clientIds.length) e.clientIds = ['Choose at least one recipient.'];
+      else if (input.clientIds.length > 50) e.clientIds = ['Choose at most 50 recipients at a time.'];
+      if (input.scheduledFor) {
+        if (!isValidISODate(input.scheduledFor)) e.scheduledFor = ['Enter a valid date.'];
+        else if (daysFromToday(input.scheduledFor) < 0) e.scheduledFor = ['Choose today or a future date.'];
+      }
+      const recipients = [...new Set(input.clientIds)].map((id) => clientById(id));
+      if (!e.clientIds) {
+        const missing = recipients.filter((c) => !c || c.archivedAt || !c.email).map((c) => (c ? `${c.firstName} ${c.lastName}` : 'Unknown'));
+        if (missing.length) e.clientIds = [`No email address: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}.`];
+      }
+      const usesPolicyVars = /{{\s*(policy_number|due_date|amount)\s*}}/.test(`${input.subject}\n${input.body}`);
+      if (!e.clientIds && usesPolicyVars) {
+        const none = recipients.filter((c) => c && !policyVars(c)).map((c) => `${c!.firstName} ${c!.lastName}`);
+        if (none.length) e.body = [`These recipients have no active policy for the policy placeholders: ${none.slice(0, 3).join(', ')}${none.length > 3 ? '…' : ''}.`];
+      }
+      if (Object.keys(e).length) throw invalid(e);
+
+      const created: EmailDraft[] = recipients.map((c) => {
+        const vars = { first_name: c!.firstName, advisor_name: s.settings.profile.name, ...(policyVars(c!) ?? {}) };
+        return {
+          id: uid('draft'),
+          clientId: c!.id,
+          to: c!.email,
+          subject: renderTemplate(input.subject, vars).trim(),
+          body: renderTemplate(input.body, vars),
+          status: 'pending_approval' as const,
+          source: 'manual' as const,
+          kind: input.kind ?? 'general',
+          templateId: input.templateId,
+          scheduledFor: input.scheduledFor,
+          createdAt: new Date().toISOString(),
+        };
+      });
+      s.drafts.unshift(...created);
+      pushActivity('email', `${created.length} ${created.length === 1 ? 'email' : 'emails'} drafted — awaiting your approval`);
+      return created.map(toRow);
+    }, 400),
+
+  updateDraft: (id, input) =>
+    simulate(() => {
+      const d = find(id);
+      needsPending(d);
+      const e = checkText(input.subject, input.body);
+      if (Object.keys(e).length) throw invalid(e);
+      d.subject = input.subject.trim();
+      d.body = input.body;
+    }, 250),
+
+  approve: (id, opts) =>
+    simulate(() => {
+      const d = find(id);
+      needsPending(d);
+      if (!d.to) throw invalid({ to: ['This client has no email address.'] });
+      if (opts?.scheduledFor) {
+        if (!isValidISODate(opts.scheduledFor)) throw invalid({ scheduledFor: ['Enter a valid date.'] });
+        if (daysFromToday(opts.scheduledFor) < 0) throw invalid({ scheduledFor: ['Choose today or a future date.'] });
+        d.scheduledFor = opts.scheduledFor;
+      }
+      d.status = 'approved';
+      pushAudit('Approved email draft', d.subject);
+    }, 250),
+
+  reject: (id, reason) =>
+    simulate(() => {
+      const d = find(id);
+      needsPending(d);
+      d.status = 'rejected';
+      d.rejectedReason = reason?.trim() || undefined;
+      pushAudit('Rejected email draft', d.subject);
+    }, 200),
+
+  cancel: (id) =>
+    simulate(() => {
+      const d = find(id);
+      if (d.status !== 'pending_approval' && d.status !== 'approved') throw rule('BR-EML-01', 'Only drafts that have not been sent can be cancelled.');
+      d.status = 'cancelled';
+      pushAudit('Cancelled email draft', d.subject);
+    }, 200),
+
+  send: (id) =>
+    simulate(() => {
+      const d = find(id);
+      if (d.status !== 'approved') throw rule('BR-SAFE-02', 'An email can only be sent after you have approved it.');
+      d.status = 'sent';
+      d.sentAt = new Date().toISOString();
+      const c = clientById(d.clientId);
+      if (c) c.lastContactedAt = todayManila();
+      pushActivity('email', `Email sent to ${clientName(d.clientId)}: ${d.subject}`, d.clientId);
+      pushAudit('Sent email (simulated)', d.subject);
+    }, 400),
+
+  templates: () => simulate(() => [...getState().templates].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)), 200),
+
+  saveTemplate: (input: TemplateInput) =>
+    simulate(() => {
+      const s = getState();
+      const e = checkText(input.subject, input.body);
+      const name = input.name.trim();
+      if (name.length < 2 || name.length > 60) e.name = ['Name the template (2–60 characters).'];
+      else if (s.templates.some((t) => t.id !== input.id && t.name.toLowerCase() === name.toLowerCase())) e.name = ['A template with this name already exists.'];
+      if (!TEMPLATE_CATEGORIES.includes(input.category)) e.category = ['Choose a category.'];
+      if (Object.keys(e).length) throw invalid(e);
+      const existing = input.id ? s.templates.find((t) => t.id === input.id) : undefined;
+      if (input.id && !existing) throw notFound('Template');
+      if (existing) {
+        Object.assign(existing, { name, category: input.category, subject: input.subject.trim(), body: input.body });
+        return existing;
+      }
+      const tpl = { id: uid('tpl'), name, category: input.category, subject: input.subject.trim(), body: input.body };
+      s.templates.push(tpl);
+      return tpl;
+    }, 300),
+
+  removeTemplate: (id) =>
+    simulate(() => {
+      const s = getState();
+      if (!s.templates.some((t) => t.id === id)) throw notFound('Template');
+      s.templates = s.templates.filter((t) => t.id !== id);
+    }, 200),
+};

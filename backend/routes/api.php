@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | AdvisorDesk API — version 1 (prefix: /api/v1, see bootstrap/app.php)
 |--------------------------------------------------------------------------
-| Public:   health, sign-in, password recovery.
+| Public:   health, sign-in (password, then the two-step code when it is on).
 | Private:  everything else — requires a signed-in, active advisor (auth:sanctum + active).
 | Module endpoints (clients, policies, payments, …) are added in Phase 2 inside the private group.
 */
@@ -25,8 +25,6 @@ Route::get('/health', HealthController::class)->name('api.health');
 Route::prefix('auth')->name('api.auth.')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login');
     Route::post('/two-factor-challenge', [AuthController::class, 'twoFactorChallenge'])->middleware('throttle:login')->name('two-factor-challenge');
-    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:password-reset')->name('forgot-password');
-    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:password-reset')->name('reset-password');
 });
 
 Route::middleware(['auth:sanctum', 'active'])->group(function () {

@@ -4,11 +4,9 @@ namespace Tests\Feature\Api;
 
 use App\Models\AuditLog;
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Password;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
@@ -125,35 +123,18 @@ class AuthTest extends TestCase
             ->assertJsonPath('code', 'account_disabled');
     }
 
-    public function test_forgot_password_gives_the_same_answer_for_any_email_and_links_to_the_react_app(): void
+    /** There is no "forgot password" by email (removed at the advisor's request): nothing is sent, nothing changes. */
+    public function test_there_is_no_password_reset_by_email(): void
     {
         Notification::fake();
         $user = $this->advisor();
 
-        $known = $this->fromSpa()->postJson('/api/v1/auth/forgot-password', ['email' => 'danina@example.test'])->assertStatus(202);
-        $unknown = $this->fromSpa()->postJson('/api/v1/auth/forgot-password', ['email' => 'nobody@example.test'])->assertStatus(202);
-        $this->assertSame($known->json(), $unknown->json());
-
-        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $n) use ($user) {
-            $url = $n->toMail($user)->actionUrl;
-
-            return str_starts_with($url, 'http://localhost:5173/reset-password?') && str_contains($url, 'token=');
-        });
-    }
-
-    public function test_reset_password_with_a_valid_token(): void
-    {
-        $user = $this->advisor();
-        $token = Password::createToken($user);
-
+        $this->fromSpa()->postJson('/api/v1/auth/forgot-password', ['email' => 'danina@example.test'])->assertNotFound();
         $this->fromSpa()->postJson('/api/v1/auth/reset-password', [
-            'token' => $token, 'email' => 'danina@example.test', 'password' => 'NewSecret2026', 'password_confirmation' => 'NewSecret2026',
-        ])->assertOk();
-        $this->assertTrue(Hash::check('NewSecret2026', $user->fresh()->password));
-
-        $this->fromSpa()->postJson('/api/v1/auth/reset-password', [
-            'token' => 'wrong', 'email' => 'danina@example.test', 'password' => 'Another2026x', 'password_confirmation' => 'Another2026x',
-        ])->assertStatus(422)->assertJsonPath('code', 'validation_failed');
+            'token' => 'anything', 'email' => 'danina@example.test', 'password' => 'NewSecret2026', 'password_confirmation' => 'NewSecret2026',
+        ])->assertNotFound();
+        Notification::assertNothingSent();
+        $this->assertTrue(Hash::check('CorrectHorse12', $user->fresh()->password));
     }
 
     public function test_change_password_checks_the_current_one_and_the_strength_rules(): void

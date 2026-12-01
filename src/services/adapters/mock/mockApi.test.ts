@@ -132,10 +132,9 @@ describe('auth', () => {
     expect('email' in user && user.email).toBe('a@b.ph'); // demo mode never asks for a two-step code
   });
 
-  it('logout clears the session and password reset never reveals whether the account exists', async () => {
+  it('logout clears the session', async () => {
     await api.auth.logout();
     expect(await api.auth.me()).toBeNull();
-    await expect(api.auth.requestPasswordReset('nobody@nowhere.test')).resolves.toBeUndefined();
     await api.auth.login({ email: 'a@b.ph', password: '123456' });
     expect(await api.auth.me()).not.toBeNull();
   });

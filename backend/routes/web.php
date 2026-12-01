@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\Route;
 /*
 | The React app, served by Laravel from the same address as the API (production / Hostinger).
 | `scripts/build-deploy.mjs` copies the built app into public/ (its index.html as public/spa.html).
-| Every page address (/dashboard, /clients/12, /reset-password …) returns that page; the app then shows the
+| Every page address (/dashboard, /clients/12, /settings/security …) returns that page; the app then shows the
 | right screen. API, Sanctum and health routes are not caught here.
 | In development the app runs on Vite (npm run dev) instead, and this falls back to a short notice.
 */

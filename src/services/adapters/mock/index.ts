@@ -62,8 +62,6 @@ export const mockApi: Api = {
         mockSession.signOut();
       }, 250),
 
-    requestPasswordReset: () => simulate(() => undefined, 500),
-    resetPassword: () => simulate(() => undefined, 500),
   },
 
   search: {

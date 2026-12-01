@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/Button';
@@ -81,9 +81,6 @@ export default function LoginPage() {
           <label className="flex items-center gap-2 text-sm text-slate-600">
             <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-gold-500" {...register('remember')} /> Keep me signed in
           </label>
-          <Link to="/forgot-password" className="text-sm font-medium text-navy-600 hover:text-navy-800">
-            Forgot password?
-          </Link>
         </div>
         <Button type="submit" variant="gold" size="lg" className="w-full" loading={isSubmitting}>
           Sign in

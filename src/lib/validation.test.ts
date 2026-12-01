@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dayOffset } from './manila';
-import { forgotPasswordSchema, loginSchema, quickClientSchema, quickEventSchema, quickTaskSchema } from './validation';
+import { loginSchema, quickClientSchema, quickEventSchema, quickTaskSchema } from './validation';
 
 const validClient = { fullName: 'Maria Santos', email: 'maria@example.com', phone: '0917 123 4567', birthDate: '1988-03-14', status: 'Prospect' as const };
 const errorOf = (r: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }, field: string) =>
@@ -62,9 +62,5 @@ describe('auth schemas', () => {
     expect(loginSchema.safeParse({ email: 'a@b.ph', password: '123456', remember: true }).success).toBe(true);
     expect(loginSchema.safeParse({ email: 'a@b.ph', password: '12345', remember: true }).success).toBe(false);
     expect(loginSchema.safeParse({ email: 'bad', password: '123456', remember: true }).success).toBe(false);
-  });
-  it('forgot-password requires a valid email', () => {
-    expect(forgotPasswordSchema.safeParse({ email: '' }).success).toBe(false);
-    expect(forgotPasswordSchema.safeParse({ email: 'a@b.ph' }).success).toBe(true);
   });
 });

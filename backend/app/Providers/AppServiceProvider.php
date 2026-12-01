@@ -15,9 +15,7 @@ use App\Models\NewBusinessCase;
 use App\Models\Opportunity;
 use App\Models\Policy;
 use App\Models\Task;
-use App\Models\User;
 use App\Policies\OwnedModelPolicy;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -58,12 +56,5 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->getKey() ?: $request->ip()));
         // Sign-in: per IP on top of the per-email lockout in LoginRequest.
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
-        // Password recovery emails.
-        RateLimiter::for('password-reset', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
-
-        // Password-reset emails link to the React app, which posts the token to /api/v1/auth/reset-password.
-        ResetPassword::createUrlUsing(function (User $user, string $token) {
-            return config('advisordesk.frontend_url').'/reset-password?'.http_build_query(['token' => $token, 'email' => $user->email]);
-        });
     }
 }

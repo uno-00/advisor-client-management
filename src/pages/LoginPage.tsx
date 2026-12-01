@@ -30,7 +30,8 @@ export default function LoginPage() {
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
     // The sample email and password hint are for the offline demo only; the live app starts empty.
-    defaultValues: { email: isLiveApi ? '' : 'danina.matulac@advisor.ph', password: '', remember: true },
+    // (Checked at build time, so the live build does not even contain the demo address.)
+    defaultValues: { email: import.meta.env.VITE_API_MODE === 'live' ? '' : 'danina.matulac@advisor.ph', password: '', remember: true },
   });
 
   if (ready && user) return <Navigate to={safeNext(params.get('next'))} replace />;

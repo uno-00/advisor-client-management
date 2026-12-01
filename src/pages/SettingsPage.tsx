@@ -21,6 +21,7 @@ import { formatPhone } from '@/lib/phone';
 import { cn, timeAgo } from '@/lib/utils';
 import { PlanChargesCard } from '@/features/policies/components/PlanChargesCard';
 import type { AdvisorSettings, ImportPreview, ImportRowInput, ReminderRule } from '@/types/modules';
+import { TwoFactorCard } from '@/features/settings/TwoFactorCard';
 
 type Section = 'profile' | 'automation' | 'import' | 'backup' | 'activity' | 'security';
 const SECTIONS: { key: Section; label: string; icon: typeof UserRound }[] = [
@@ -477,6 +478,7 @@ function SecuritySection() {
 
   return (
     <>
+      <TwoFactorCard />
       <Card>
         <CardHeader title="Change password" subtitle="At least 10 characters, with a letter and a number." />
         <CardBody className="grid gap-4 sm:grid-cols-3">

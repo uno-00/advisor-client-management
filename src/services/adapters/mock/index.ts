@@ -16,6 +16,7 @@ import { mockEmailCenter } from './emailCenter';
 import { mockReports } from './reports';
 import { mockClientUpdates } from './clientUpdates';
 import { mockSettings } from './settings';
+import { mockTwoFactor } from './twoFactor';
 import { anticipatedLapseCount, clientIndex, computeCharts, computePanels, computeSummary, fullName, policyIndex, tasksDueCount } from './selectors';
 import { getState, pendingApprovalCount, pushActivity } from './store';
 
@@ -53,6 +54,8 @@ export const mockApi: Api = {
         mockSession.signIn();
         return { ...mockUser, email: email.trim().toLowerCase() };
       }, 600),
+
+    ...mockTwoFactor,
 
     logout: () =>
       simulate(() => {

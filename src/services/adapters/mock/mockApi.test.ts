@@ -129,7 +129,7 @@ describe('auth', () => {
     const err = await rejects(api.auth.login({ email: 'a@b.ph', password: '123' }));
     expect(isApiError(err) && err.errors.password?.[0]).toMatch(/at least 6/);
     const user = await api.auth.login({ email: 'A@B.ph', password: '123456' });
-    expect(user.email).toBe('a@b.ph');
+    expect('email' in user && user.email).toBe('a@b.ph'); // demo mode never asks for a two-step code
   });
 
   it('logout clears the session and password reset never reveals whether the account exists', async () => {

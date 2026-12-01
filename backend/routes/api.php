@@ -24,6 +24,7 @@ Route::get('/health', HealthController::class)->name('api.health');
 
 Route::prefix('auth')->name('api.auth.')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('login');
+    Route::post('/two-factor-challenge', [AuthController::class, 'twoFactorChallenge'])->middleware('throttle:login')->name('two-factor-challenge');
     Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:password-reset')->name('forgot-password');
     Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:password-reset')->name('reset-password');
 });
@@ -33,6 +34,13 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/me', [AuthController::class, 'me'])->name('me');
         Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
         Route::put('/password', [AuthController::class, 'changePassword'])->name('password');
+        Route::get('/two-factor', [AuthController::class, 'twoFactorStatus'])->name('two-factor');
+        Route::middleware('throttle:10,1')->group(function () {
+            Route::post('/two-factor/setup', [AuthController::class, 'twoFactorSetup'])->name('two-factor.setup');
+            Route::post('/two-factor/confirm', [AuthController::class, 'twoFactorConfirm'])->name('two-factor.confirm');
+            Route::post('/two-factor/recovery-codes', [AuthController::class, 'twoFactorRecoveryCodes'])->name('two-factor.recovery-codes');
+            Route::post('/two-factor/disable', [AuthController::class, 'twoFactorDisable'])->name('two-factor.disable');
+        });
     });
 
     // Dashboard, sidebar status, global search, notifications

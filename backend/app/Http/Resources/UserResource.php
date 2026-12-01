@@ -26,6 +26,7 @@ class UserResource extends JsonResource
             'phone' => $this->phone,
             'agency' => $this->agency,
             'licenseNo' => $this->license_no,
+            'twoFactorEnabled' => $this->hasTwoFactor(),
         ];
     }
 }

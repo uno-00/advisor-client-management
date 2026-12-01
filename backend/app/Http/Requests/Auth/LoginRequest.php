@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -32,14 +33,20 @@ class LoginRequest extends FormRequest
         ];
     }
 
-    /** @throws ValidationException */
-    public function authenticate(): void
+    /**
+     * Checks the email and password WITHOUT signing in (two-step sign-in may still ask for a code).
+     *
+     * @throws ValidationException
+     */
+    public function verifiedUser(): User
     {
         $this->ensureIsNotRateLimited();
 
         $credentials = ['email' => Str::lower((string) $this->input('email')), 'password' => (string) $this->input('password'), 'is_active' => true];
+        $provider = Auth::guard('web')->getProvider();
+        $user = $provider->retrieveByCredentials($credentials);
 
-        if (! Auth::guard('web')->attempt($credentials, $this->boolean('remember'))) {
+        if (! $user instanceof User || ! $provider->validateCredentials($user, $credentials)) {
             RateLimiter::hit($this->throttleKey(), 60);
 
             throw ValidationException::withMessages([
@@ -47,7 +54,10 @@ class LoginRequest extends FormRequest
             ]);
         }
 
+        $provider->rehashPasswordIfRequired($user, $credentials);
         RateLimiter::clear($this->throttleKey());
+
+        return $user;
     }
 
     /** @throws ValidationException */

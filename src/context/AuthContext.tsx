@@ -8,7 +8,9 @@ interface AuthApi {
   user: User | null;
   /** False until the first `me()` check finishes — guards must wait for it before redirecting. */
   ready: boolean;
-  login: (input: { email: string; password: string; remember?: boolean }) => Promise<void>;
+  /** 'two-factor': the password was right; completeTwoFactor() with the app code finishes signing in. */
+  login: (input: { email: string; password: string; remember?: boolean }) => Promise<'signed-in' | 'two-factor'>;
+  completeTwoFactor: (input: { code?: string; recoveryCode?: string; trustDevice: boolean }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -42,7 +44,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const login = useCallback(async (input: { email: string; password: string; remember?: boolean }) => {
-    setUser(await api.auth.login(input));
+    const res = await api.auth.login(input);
+    if ('twoFactor' in res) return 'two-factor' as const;
+    setUser(res);
+    return 'signed-in' as const;
+  }, []);
+
+  const completeTwoFactor = useCallback(async (input: { code?: string; recoveryCode?: string; trustDevice: boolean }) => {
+    setUser(await api.auth.twoFactorChallenge(input));
   }, []);
 
   const logout = useCallback(async () => {
@@ -51,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear(); // never keep one session's data cached for the next sign-in
   }, [queryClient]);
 
-  const value = useMemo(() => ({ user, ready, login, logout }), [user, ready, login, logout]);
+  const value = useMemo(() => ({ user, ready, login, completeTwoFactor, logout }), [user, ready, login, completeTwoFactor, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

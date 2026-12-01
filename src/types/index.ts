@@ -56,4 +56,23 @@ export interface User {
   email: string;
   role: string;
   agentCode: string;
+  /** Two-step sign-in (authenticator app) is on. */
+  twoFactorEnabled?: boolean;
+}
+
+/** Sign-in answer when the password was right but two-step sign-in still needs a code. */
+export interface TwoFactorRequired {
+  twoFactor: true;
+}
+
+export interface TwoFactorStatus {
+  enabled: boolean;
+  confirmedAt?: string | null;
+  recoveryCodesLeft: number;
+}
+
+export interface TwoFactorSetup {
+  /** Base32 secret, for typing into the app when the QR code cannot be scanned. */
+  secret: string;
+  otpauthUrl: string;
 }

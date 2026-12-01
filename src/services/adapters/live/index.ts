@@ -4,7 +4,7 @@ import type { Api } from '@/services/contracts';
 import { env } from '@/config/env';
 import { http } from '@/services/http/client';
 import { ApiError, isApiError } from '@/services/http/errors';
-import type { User } from '@/types';
+import type { TwoFactorRequired, User } from '@/types';
 import type { MessagesResult, RepliesResult } from '@/types/modules';
 import { del, enc, get, getPage, post, put, q } from './common';
 
@@ -31,7 +31,15 @@ export const liveApi: Api = {
         throw e;
       }
     },
-    login: ({ email, password, remember }) => post<User>('/auth/login', { email, password, remember: remember ?? true }),
+    login: ({ email, password, remember }) => post<User | TwoFactorRequired>('/auth/login', { email, password, remember: remember ?? true }),
+    twoFactorChallenge: ({ code, recoveryCode, trustDevice }) => post<User>('/auth/two-factor-challenge', recoveryCode ? { recoveryCode, trustDevice } : { code, trustDevice }),
+    twoFactorStatus: () => get('/auth/two-factor'),
+    twoFactorSetup: (password) => post('/auth/two-factor/setup', { password }),
+    twoFactorConfirm: (code) => post('/auth/two-factor/confirm', { code }),
+    twoFactorRecoveryCodes: (password) => post('/auth/two-factor/recovery-codes', { password }),
+    twoFactorDisable: async (password) => {
+      await http.post('/auth/two-factor/disable', { password });
+    },
     logout: async () => {
       await http.post('/auth/logout', {});
     },

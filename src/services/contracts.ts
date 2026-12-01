@@ -2,7 +2,7 @@ import type { PlanCharge } from '@/types/modules';
 import type { FundPricesOverview } from '@/types/domain';
 // The API seam. Every adapter (mock now, Laravel later) implements these interfaces, so UI code
 // cannot tell the difference. New resources are added here one module at a time.
-import type { Notification, Task, TaskCategory, TaskPriority, User } from '@/types';
+import type { Notification, Task, TaskCategory, TaskPriority, TwoFactorRequired, TwoFactorSetup, TwoFactorStatus, User } from '@/types';
 import type { Appointment, ClientDocument, DocumentCategory, PolicyDocument, PolicyStatus, ClientNote, ClientStatus, Dependent, EmailDraft } from '@/types/domain';
 import type { ClientDetail, ClientInput, ClientListParams, ClientRow, DependentInput, DocumentInput, Paginated } from '@/types/clients';
 import type { OwnerOption, PolicyDetail, PolicyDocumentInput, PolicyInput, PolicyListParams, PolicyRow, StatusChangeInput, ImportReportInput, ImportReportResult } from '@/types/policies';
@@ -40,7 +40,17 @@ export interface SystemStatus {
 export interface AuthApi {
   /** Returns the signed-in advisor, or null when there is no session. */
   me(): Promise<User | null>;
-  login(input: { email: string; password: string; remember?: boolean }): Promise<User>;
+  /** The advisor, or {twoFactor: true} when two-step sign-in asks for a code next (nobody is signed in yet). */
+  login(input: { email: string; password: string; remember?: boolean }): Promise<User | TwoFactorRequired>;
+  /** Second step: a 6-digit code from the authenticator app, or a backup code. 409/429 `two_factor_expired`: start again. */
+  twoFactorChallenge(input: { code?: string; recoveryCode?: string; trustDevice: boolean }): Promise<User>;
+  twoFactorStatus(): Promise<TwoFactorStatus>;
+  /** Step 1 of turning it on (needs the password): the secret for the QR code. */
+  twoFactorSetup(password: string): Promise<TwoFactorSetup>;
+  /** Step 2: the first code turns it on; returns the 10 backup codes (shown once). */
+  twoFactorConfirm(code: string): Promise<{ recoveryCodes: string[] }>;
+  twoFactorRecoveryCodes(password: string): Promise<{ recoveryCodes: string[] }>;
+  twoFactorDisable(password: string): Promise<void>;
   logout(): Promise<void>;
   /** Always resolves, whether or not the account exists (no account enumeration). */
   requestPasswordReset(email: string): Promise<void>;

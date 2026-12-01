@@ -2,7 +2,7 @@
 // "send" is a simulation: no email leaves this computer.
 import type { EmailApi } from '@/services/contracts';
 import type { Client, EmailDraft } from '@/types/domain';
-import type { ComposeInput, DraftRow, TemplateInput } from '@/types/modules';
+import type { ComposeInput, ConversationItem, DraftRow, TemplateInput } from '@/types/modules';
 import { todayManila, normalizeScheduleAt, nowManilaMinute } from '@/lib/manila';
 import { formatPeso } from '@/lib/money';
 import { balanceCents } from '@/lib/premiums';
@@ -198,7 +198,13 @@ export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
       return mine
         .map((d) => {
           const at = d.sentAt ?? d.scheduledFor ?? d.createdAt;
-          return { key: `email:${d.id}`, subject: d.subject, lastAt: at, unread: 0, items: [{ id: `out-${d.id}`, direction: 'out' as const, emailId: d.id, subject: d.subject, body: d.body ?? '', at, status: d.status, scheduledFor: d.scheduledFor }] };
+          const items: ConversationItem[] = [{ id: `out-${d.id}`, direction: 'out', emailId: d.id, subject: d.subject, body: d.body ?? '', at, status: d.status, scheduledFor: d.scheduledFor }];
+          // Demo mode: a sample answer under sent emails, so the conversation view can be tried.
+          if (d.status === 'sent' && d.sentAt) {
+            const replyAt = new Date(Date.parse(d.sentAt) + 45 * 60_000).toISOString();
+            items.push({ id: `in-demo-${d.id}`, direction: 'in', subject: `Re: ${d.subject}`, body: 'Thank you po! Noted, I will settle it this week.', fullBody: `Thank you po! Noted, I will settle it this week.\n\nOn ${new Date(d.sentAt).toDateString()} you wrote:\n> ${(d.body ?? '').split('\n')[0]}`, at: replyAt, read: true, fromName: clientName(d.clientId) });
+          }
+          return { key: `email:${d.id}`, subject: d.subject, lastAt: items[items.length - 1].at, unread: 0, items };
         })
         .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
     }, 200),

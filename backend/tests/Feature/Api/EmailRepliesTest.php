@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\ReplyService;
 use App\Support\ImapReader;
 use App\Support\MimeMessage;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use RuntimeException;
@@ -195,6 +196,28 @@ class EmailRepliesTest extends TestCase
 
         // Save as draft instead: waits for approval like any email.
         $this->postJson("/api/v1/email/replies/{$reply->id}/reply", ['body' => 'Draft answer', 'mode' => 'draft'])->assertCreated()->assertJsonPath('data.status', 'pending_approval');
+    }
+
+    /** Philippine senders' times (+0800) are stored correctly, so the conversation alternates in the right order. */
+    public function test_reply_times_with_a_timezone_keep_the_conversation_in_order(): void
+    {
+        $this->setUpAdvisor();
+        $this->travelTo(Carbon::parse('2026-12-01 07:09:00', 'UTC'));
+        $box = new FakeMailbox([1 => $this->raw('x@example.com', 'old', 'old')]);
+        (new ReplyService($this->u))->fetch($box);
+        $sent = $this->sentEmail(); // 15:09 Manila
+
+        // Client answers at 15:12 Manila; the Date header carries +0800.
+        $box->messages[2] = str_replace('Date: '.now()->toRfc2822String(), 'Date: Tue, 1 Dec 2026 15:12:00 +0800', $this->raw('Rosa Lim <rosa@example.com>', 'Re: Your premium', 'Sige po', $sent->message_id));
+        $this->travelTo(Carbon::parse('2026-12-01 07:13:00', 'UTC'));
+        (new ReplyService($this->u))->fetch($box);
+        $this->assertSame('2026-12-01 07:12:00', EmailReply::sole()->received_at->format('Y-m-d H:i:s'));
+
+        $this->travelTo(Carbon::parse('2026-12-01 07:15:00', 'UTC'));
+        $this->postJson('/api/v1/email/replies/'.EmailReply::sole()->id.'/reply', ['body' => 'Salamat!', 'mode' => 'send'])->assertCreated();
+
+        $items = $this->getJson("/api/v1/clients/{$this->c->id}/conversations")->json('data.0.items');
+        $this->assertSame(['out', 'in', 'out'], array_column($items, 'direction'));
     }
 
     /** The open app asks often: a check right after another one does not open the mailbox again. */

@@ -136,7 +136,9 @@ class ReplyService
         $mime = $m['size'] > self::MAX_BYTES ? null : MimeMessage::parse($imap->message($uid));
         $full = $mime?->text ?? '(This reply is too large to show here. Open it in Gmail.)';
         $visible = MimeMessage::withoutQuote($full);
-        $received = rescue(fn () => Carbon::parse($h['date'] ?? 'now'), now(), false);
+        // The Date header carries the sender's offset (e.g. +0800): convert to the app's timezone (UTC) before saving,
+        // or the stored time would be off by that offset.
+        $received = rescue(fn () => Carbon::parse($h['date'] ?? 'now'), now(), false)->setTimezone(config('app.timezone'));
         // A reply comes after the email it answers (another server's clock may be off), and never in the future.
         if ($original->sent_at && $received->lessThan($original->sent_at)) {
             $received = $original->sent_at->copy()->addSecond();

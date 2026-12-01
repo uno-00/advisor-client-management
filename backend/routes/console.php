@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\EmailReply;
 use App\Models\User;
 use App\Services\AutomationService;
 use App\Services\DatabaseBackup;
@@ -60,6 +61,19 @@ Artisan::command('emails:fetch-replies', function () {
         }
     }
 })->purpose('Read new client replies (to emails sent from AdvisorDesk) from the mailbox');
+
+// One-off repair: replies saved before the timezone fix kept the sender's local time as UTC (8 hours late for
+// Philippine senders). A reply can never be received after it was saved, so only those rows are corrected.
+Artisan::command('replies:fix-times {--hours=8}', function () {
+    $fixed = 0;
+    foreach (EmailReply::query()->whereColumn('received_at', '>', 'created_at')->get() as $r) {
+        $t = $r->received_at->copy()->subHours((int) $this->option('hours'));
+        $r->received_at = $t->greaterThan($r->created_at) ? $r->created_at : $t;
+        $r->save();
+        $fixed++;
+    }
+    $this->info("Corrected {$fixed} reply times.");
+})->purpose('Correct reply times saved before the timezone fix');
 
 // ---- Full backups (database + stored files) in backend/storage/app/private/backups ----
 

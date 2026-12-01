@@ -157,7 +157,7 @@ function TurnOnDialog({ onClose }: { onClose: () => void }) {
             </p>
           </div>
           <Field label="Code from the app" htmlFor="two-factor-setup-code" error={errors.code}>
-            <Input id="two-factor-setup-code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="123456" className="text-center text-lg tracking-[0.35em]" value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ''))} error={errors.code} />
+            <Input id="two-factor-setup-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" className="text-center text-lg tracking-[0.35em]" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} error={errors.code} />
           </Field>
         </div>
       )}

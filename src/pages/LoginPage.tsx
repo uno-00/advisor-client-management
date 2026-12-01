@@ -140,12 +140,12 @@ function TwoFactorStep({ onDone, onRestart }: { onDone: () => void; onRestart: (
             id="two-factor-code"
             inputMode="numeric"
             autoComplete="one-time-code"
-            maxLength={7}
+            maxLength={6}
             placeholder="123456"
             autoFocus
             className="text-center text-lg tracking-[0.35em]"
             value={value}
-            onChange={(e) => setValue(e.target.value.replace(/[^\d ]/g, ''))}
+            onChange={(e) => setValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
             error={error ?? undefined}
           />
         )}

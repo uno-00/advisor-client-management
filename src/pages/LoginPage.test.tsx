@@ -47,7 +47,8 @@ describe('Sign-in with two-step sign-in on', () => {
     expect(await screen.findByText('Type the 6-digit code from your authenticator app.')).toBeInTheDocument();
     expect(challenge).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText('Code'), '111 111');
+    await user.type(screen.getByLabelText('Code'), '111 111999');
+    expect(screen.getByLabelText('Code')).toHaveValue('111111'); // digits only, 6 at most
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(await screen.findByText(/That code is not right/)).toBeInTheDocument();
     expect(challenge).toHaveBeenLastCalledWith({ code: '111111' });

@@ -514,3 +514,28 @@ export interface ReplyInput {
   mode: 'send' | 'draft';
   scheduledFor?: string;
 }
+
+// ---- Messages page (every conversation in which a client wrote) ----
+
+export interface MessageThreadRow {
+  key: string;
+  clientId?: string;
+  clientName: string;
+  clientEmail?: string;
+  subject: string;
+  lastAt: string;
+  unread: number;
+  preview: string;
+  /** Who wrote the latest message. */
+  lastFrom: 'you' | 'client';
+}
+
+export interface MessagesResult {
+  rows: MessageThreadRow[];
+  unread: number;
+  mailbox: MailboxStatus;
+}
+
+export interface MessageThread extends ConversationThread {
+  client: { id?: string; name: string; firstName?: string; email?: string };
+}

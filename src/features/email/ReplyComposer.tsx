@@ -19,11 +19,13 @@ interface Props {
   subject: string;
   onDone?: () => void;
   autoFocus?: boolean;
+  /** Height of the text box (default 5 lines). */
+  rows?: number;
 }
 
 const reSubject = (s: string) => `Re: ${s.replace(/^(re:\s*)+/i, '')}`;
 
-export function ReplyComposer({ replyId, to, subject, onDone, autoFocus }: Props) {
+export function ReplyComposer({ replyId, to, subject, onDone, autoFocus, rows = 5 }: Props) {
   const toast = useToast();
   const answer = useAnswerReply();
   const delivery = useEmailDelivery();
@@ -66,7 +68,7 @@ export function ReplyComposer({ replyId, to, subject, onDone, autoFocus }: Props
         Reply to <span className="font-medium text-slate-700">{to}</span> · {reSubject(subject)}
       </p>
       <Field label="Your reply" htmlFor={`reply-${replyId}`} error={errors.body}>
-        <Textarea id={`reply-${replyId}`} rows={5} maxLength={5000} autoFocus={autoFocus} value={body} onChange={(e) => setBody(e.target.value)} error={errors.body} placeholder="Write your reply…" />
+        <Textarea id={`reply-${replyId}`} rows={rows} maxLength={5000} autoFocus={autoFocus} value={body} onChange={(e) => setBody(e.target.value)} error={errors.body} placeholder="Write your reply…" />
       </Field>
       {showSchedule && (
         <Field label="Send on (optional)" htmlFor={`reply-at-${replyId}`} error={errors.scheduledFor} hint="Philippine time. The draft is approved and sent automatically at that moment.">

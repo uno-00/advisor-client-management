@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Check, Clock, FilePlus2, Inbox, Mail, Pencil, PenSquare, Send, Trash2, X } from 'lucide-react';
 import { FilterBar } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
@@ -16,8 +16,7 @@ import { ErrorState } from '@/components/feedback/ErrorBoundary';
 import { QuickFormModal } from '@/components/feedback/QuickFormModal';
 import { Notice, PageHeader, SegmentTabs, StatRow, StatTile } from '@/components/layout/PageParts';
 import { useToast } from '@/context/ToastContext';
-import { useApproveDraft, useCancelDraft, useClientOptions, useCompose, useDrafts, useRejectDraft, useRemoveTemplate, useSaveTemplate, useReplies, useSendDraft, useSettings, useTemplates, useUpdateDraft } from '@/features/modules/hooks';
-import { RepliesPanel } from '@/features/email/RepliesPanel';
+import { useApproveDraft, useCancelDraft, useClientOptions, useCompose, useDrafts, useRejectDraft, useRemoveTemplate, useSaveTemplate, useSendDraft, useSettings, useTemplates, useUpdateDraft } from '@/features/modules/hooks';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useUrlFilters } from '@/hooks/useUrlFilters';
 import { useEmailDelivery } from '@/hooks/useSystemStatus';
@@ -29,7 +28,7 @@ import { cn, timeAgo } from '@/lib/utils';
 import type { EmailDraft } from '@/types/domain';
 import type { DraftRow, EmailTemplate, TemplateCategory } from '@/types/modules';
 
-type Tab = 'replies' | 'pending_approval' | 'approved' | 'sent' | 'closed' | 'templates';
+type Tab = 'pending_approval' | 'approved' | 'sent' | 'closed' | 'templates';
 const DEFAULTS = { tab: 'pending_approval', q: '' };
 const STATUS_LABEL: Record<EmailDraft['status'], string> = { pending_approval: 'Awaiting approval', approved: 'Approved', sent: 'Sent', rejected: 'Rejected', cancelled: 'Cancelled' };
 const STATUS_TONE: Record<EmailDraft['status'], 'warning' | 'navy' | 'success' | 'neutral' | 'danger'> = { pending_approval: 'warning', approved: 'navy', sent: 'success', rejected: 'danger', cancelled: 'neutral' };
@@ -52,8 +51,7 @@ export default function EmailCenterPage() {
     sent: all.filter((d) => d.status === 'sent'),
     closed: all.filter((d) => d.status === 'rejected' || d.status === 'cancelled'),
   }), [all]);
-  const { data: replies } = useReplies();
-  const rows = tab === 'templates' || tab === 'replies' ? [] : groups[tab];
+  const rows = tab === 'templates' ? [] : (groups[tab] ?? []);
   const opened = all.find((d) => d.id === openId) ?? null;
 
   useEffect(() => selection.clear(), [tab]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -73,9 +71,12 @@ export default function EmailCenterPage() {
     toast({ kind: ok === ids.length ? 'success' : 'error', title: `${ok} of ${ids.length} approved`, description: 'Approved emails wait in “Approved” until you send them.' });
   };
 
+  // Replies moved to the Messages page; old links still land there.
+  if ((filters.tab as string) === 'replies') return <Navigate to="/messages" replace />;
+
   return (
     <div className="mx-auto max-w-[1200px] space-y-5">
-      <PageHeader title="Email Center" subtitle="Every email waits for your approval. Clients’ replies to your emails show up under Replies." actions={<Button variant="gold" leftIcon={<PenSquare className="h-4 w-4" />} onClick={() => setComposing(true)}>Compose</Button>} />
+      <PageHeader title="Email Center" subtitle={<>Every email waits for your approval. Clients’ replies are in <Link to="/messages" className="font-medium text-navy-600 hover:underline">Messages</Link>.</>} actions={<Button variant="gold" leftIcon={<PenSquare className="h-4 w-4" />} onClick={() => setComposing(true)}>Compose</Button>} />
       <StatRow>
         <StatTile label="Awaiting your approval" value={groups.pending_approval.length} tone={groups.pending_approval.length ? 'warning' : 'neutral'} />
         <StatTile label="Approved, not sent" value={groups.approved.length} />
@@ -90,7 +91,6 @@ export default function EmailCenterPage() {
           value={tab}
           onChange={(t) => setFilters({ tab: t })}
           items={[
-            { key: 'replies', label: 'Replies', count: replies?.unread || undefined },
             { key: 'pending_approval', label: 'Approvals', count: groups.pending_approval.length },
             { key: 'approved', label: 'Approved', count: groups.approved.length },
             { key: 'sent', label: 'Sent', count: groups.sent.length },
@@ -98,13 +98,11 @@ export default function EmailCenterPage() {
             { key: 'templates', label: 'Templates' },
           ]}
         />
-        {tab !== 'templates' && <div className="flex-1"><FilterBar search={filters.q} onSearchChange={(q) => setFilters({ q })} searchPlaceholder={tab === 'replies' ? 'Search client, subject or message' : 'Search client or subject'} onClear={reset} /></div>}
+        {tab !== 'templates' && <div className="flex-1"><FilterBar search={filters.q} onSearchChange={(q) => setFilters({ q })} searchPlaceholder="Search client or subject" onClear={reset} /></div>}
       </div>
 
       {tab === 'templates' ? (
         <TemplatesPanel />
-      ) : tab === 'replies' ? (
-        <RepliesPanel q={filters.q} />
       ) : isError ? (
         <ErrorState inline title="Couldn't load emails" onRetry={() => void refetch()} />
       ) : isPending ? (

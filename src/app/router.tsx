@@ -26,6 +26,7 @@ const NewBusinessPage = lazy(() => import('@/pages/NewBusinessPage'));
 const PipelinePage = lazy(() => import('@/pages/PipelinePage'));
 const TasksPage = lazy(() => import('@/pages/TasksPage'));
 const EmailCenterPage = lazy(() => import('@/pages/EmailCenterPage'));
+const MessagesPage = lazy(() => import('@/pages/MessagesPage'));
 const ReportsPage = lazy(() => import('@/pages/ReportsPage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
 
@@ -71,6 +72,7 @@ export const appRoutes = [
   { path: '/new-business', element: <NewBusinessPage /> },
   { path: '/pipeline', element: <PipelinePage /> },
   { path: '/tasks', element: <TasksPage /> },
+  { path: '/messages', element: <MessagesPage /> },
   { path: '/email', element: <EmailCenterPage /> },
   { path: '/reports', element: <ReportsPage /> },
   { path: '/settings', element: <SettingsPage /> },

@@ -141,7 +141,7 @@ class EmailRepliesTest extends TestCase
 
         $box->messages += [
             11 => $this->raw('Rosa Lim <rosa@example.com>', 'Re: Your premium', "Magbabayad po ako bukas.\n\nOn Tue, Dec 1, 2026 at 9:00 AM Ana Reyes <advisor@gmail.com> wrote:\n> Hi Rosa", $sent->message_id),
-            12 => $this->raw('Rosa Lim <rosa@example.com>', 'Hello', 'A new email, not a reply'),               // from the client, not a reply
+            12 => $this->raw('Friend <friend@example.com>', 'Hello', 'personal mail'),                           // not a client, not a reply
             13 => $this->raw('Stranger <s@example.com>', 'Re: something', 'hi', 'unknown@elsewhere.com'),         // reply to something else
             14 => $this->raw('Ana Reyes <advisor@gmail.com>', 'Re: Your premium', 'my own', $sent->message_id),  // own mail
             15 => $this->raw('Mail Delivery Subsystem <mailer-daemon@googlemail.com>', 'Delivery failed', 'x', $sent->message_id),
@@ -196,6 +196,49 @@ class EmailRepliesTest extends TestCase
 
         // Save as draft instead: waits for approval like any email.
         $this->postJson("/api/v1/email/replies/{$reply->id}/reply", ['body' => 'Draft answer', 'mode' => 'draft'])->assertCreated()->assertJsonPath('data.status', 'pending_approval');
+    }
+
+    /** A client who writes first (not a reply) gets a conversation on the Messages page; only clients' addresses count. */
+    public function test_emails_a_client_starts_show_on_the_messages_page_and_can_be_answered(): void
+    {
+        $this->setUpAdvisor();
+        $box = new FakeMailbox([5 => $this->raw('Rosa Lim <rosa@example.com>', 'Old question', 'sent before the first check')]);
+        (new ReplyService($this->u))->fetch($box); // first check: the client's older email is NOT imported
+        $this->assertSame(0, EmailReply::count());
+
+        $box->messages[6] = $this->raw('ROSA LIM <Rosa@Example.com>', 'Tanong po sa policy', 'Pwede po bang magpalit ng beneficiary?');
+        $box->messages[7] = $this->raw('Friend <friend@example.com>', 'Lunch?', 'personal');
+        $this->assertSame(1, (new ReplyService($this->u))->fetch($box)['saved']);
+        $msg = EmailReply::sole();
+        $this->assertSame([$this->c->id, null], [$msg->client_id, $msg->email_message_id]);
+        $this->assertSame($msg->message_id, $msg->thread_key);
+
+        // Messages page: the list, one conversation, read.
+        $this->getJson('/api/v1/messages')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('meta.unread', 1)
+            ->assertJsonPath('data.0.clientName', 'Rosa Lim')->assertJsonPath('data.0.subject', 'Tanong po sa policy')
+            ->assertJsonPath('data.0.preview', 'Pwede po bang magpalit ng beneficiary?')->assertJsonPath('data.0.lastFrom', 'client');
+        $this->getJson('/api/v1/messages?q=beneficiary')->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/messages?q=nothing-like-this')->assertJsonCount(0, 'data');
+        $this->assertTrue(collect($this->getJson('/api/v1/notifications')->json('data'))->contains(fn ($n) => $n['title'] === 'New message from Rosa Lim' && str_starts_with($n['href'], '/messages?thread=')));
+        $thread = $this->getJson('/api/v1/messages/thread?key='.rawurlencode($msg->thread_key))->assertOk()
+            ->assertJsonPath('data.client.name', 'Rosa Lim')->assertJsonPath('data.replyToId', (string) $msg->id)->json();
+        $this->assertCount(1, $thread['data']['items']);
+        $this->getJson('/api/v1/messages/thread?key=unknown')->assertNotFound();
+
+        // The advisor answers; the client's next email (a reply to that answer) stays in the same conversation.
+        $this->travel(5)->minutes();
+        $this->postJson("/api/v1/email/replies/{$msg->id}/reply", ['body' => 'Opo, pwede po.', 'mode' => 'send'])->assertCreated();
+        $answer = EmailMessage::latest('id')->first();
+        $this->assertSame([$msg->message_id, $msg->thread_key, 'Re: Tanong po sa policy'], [$answer->in_reply_to, $answer->thread_key, $answer->subject]);
+        $this->travel(5)->minutes();
+        $box->messages[8] = $this->raw('Rosa Lim <rosa@example.com>', 'Re: Tanong po sa policy', 'Salamat po!', $answer->message_id);
+        (new ReplyService($this->u))->fetch($box);
+        $items = $this->getJson('/api/v1/messages/thread?key='.rawurlencode($msg->thread_key))->json('data.items');
+        $this->assertSame(['in', 'out', 'in'], array_column($items, 'direction'));
+        $this->assertCount(1, $this->getJson('/api/v1/messages')->json('data'));
+
+        $this->postJson('/api/v1/messages/thread/read', ['key' => $msg->thread_key])->assertNoContent();
+        $this->getJson('/api/v1/messages')->assertJsonPath('meta.unread', 0);
     }
 
     /** Philippine senders' times (+0800) are stored correctly, so the conversation alternates in the right order. */

@@ -4,7 +4,7 @@ import type { Api } from '@/services/contracts';
 import { http } from '@/services/http/client';
 import { ApiError, isApiError } from '@/services/http/errors';
 import type { User } from '@/types';
-import type { RepliesResult } from '@/types/modules';
+import type { MessagesResult, RepliesResult } from '@/types/modules';
 import { del, enc, get, getPage, post, put, q } from './common';
 
 /** The settings form uses `current` / `next`; the API validates `current_password` / `password`. */
@@ -221,5 +221,11 @@ export const liveApi: Api = {
     checkReplies: (opts) => post('/email/replies/check', { minSeconds: opts?.minSeconds ?? 0 }),
     conversations: (clientId) => get(`/clients/${enc(clientId)}/conversations`),
     markConversationsRead: (clientId) => post(`/clients/${enc(clientId)}/conversations/read`),
+    messages: async (params) => {
+      const res = await http.get<{ data: MessagesResult['rows']; meta: { unread: number; mailbox: MessagesResult['mailbox'] } }>('/messages', { query: q(params) });
+      return { rows: res.data, unread: res.meta.unread, mailbox: res.meta.mailbox };
+    },
+    messageThread: (key) => get('/messages/thread', { key }),
+    markThreadRead: (key) => post('/messages/thread/read', { key }),
   },
 };

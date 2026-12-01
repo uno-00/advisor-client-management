@@ -53,7 +53,7 @@ final class NotificationService
         // New replies from clients (to emails sent from AdvisorDesk), newest five.
         foreach (EmailReply::ownedBy($this->d->user)->with('client')->whereNull('read_at')->orderByDesc('received_at')->limit(5)->get() as $r) {
             $who = $r->client ? ClientService::fullName($r->client) : $r->from_email;
-            $out[] = ['key' => "reply:{$r->id}", 'kind' => 'system', 'title' => "New reply from {$who}", 'description' => $r->subject ?: '(no subject)', 'href' => $r->client_id ? "/clients/{$r->client_id}?tab=emails" : '/email?tab=replies'];
+            $out[] = ['key' => "reply:{$r->id}", 'kind' => 'system', 'title' => ($r->email_message_id ? 'New reply from ' : 'New message from ').$who, 'description' => $r->subject ?: '(no subject)', 'href' => '/messages?thread='.rawurlencode($r->thread_key)];
         }
 
         return $out;

@@ -91,6 +91,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/email/replies/{id}/read', 'readReply')->whereNumber('id');
         Route::post('/email/replies/{id}/reply', 'answerReply')->whereNumber('id');
         Route::get('/clients/{id}/conversations', 'conversations')->whereNumber('id');
+        Route::get('/messages', 'messages');
+        Route::get('/messages/thread', 'messageThread');
+        Route::post('/messages/thread/read', 'readMessageThread');
         Route::post('/clients/{id}/conversations/read', 'readConversations')->whereNumber('id');
         Route::get('/email/drafts', 'drafts');
         Route::post('/email/drafts', 'compose');

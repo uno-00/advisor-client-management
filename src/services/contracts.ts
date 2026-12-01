@@ -7,7 +7,7 @@ import type { Appointment, ClientDocument, PolicyDocument, PolicyStatus, ClientN
 import type { ClientDetail, ClientInput, ClientListParams, ClientRow, DependentInput, DocumentInput, Paginated } from '@/types/clients';
 import type { OwnerOption, PolicyDetail, PolicyDocumentInput, PolicyInput, PolicyListParams, PolicyRow, StatusChangeInput, ImportReportInput, ImportReportResult } from '@/types/policies';
 import type {
-  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, ConversationThread, MailboxStatus, RepliesResult, ReplyInput, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
+  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, ConversationThread, MailboxStatus, MessagesResult, MessageThread, RepliesResult, ReplyInput, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
   DraftListParams, DraftRow, EmailTemplate, FollowUpInput, ImportJob, ImportPreview, ImportRowInput, LapseFollowUp, LapseListParams, LapseRow, NewBusinessInput, NewBusinessRow,
   NewBusinessStage, OpportunityInput, OpportunityRow, PaymentListParams, PaymentRow, PaymentSummary, RecordPaymentInput, ReportData, ReviewRow, ReviewStatus, TaskListParams, TemplateInput,
 } from '@/types/modules';
@@ -303,6 +303,10 @@ export interface EmailApi {
   /** A client's emails and replies, grouped by conversation (newest first). */
   conversations(clientId: string): Promise<ConversationThread[]>;
   markConversationsRead(clientId: string): Promise<void>;
+  /** Messages page: every conversation in which a client wrote (replies and emails they started), newest first. */
+  messages(params?: { status?: 'all' | 'unread'; q?: string }): Promise<MessagesResult>;
+  messageThread(key: string): Promise<MessageThread>;
+  markThreadRead(key: string): Promise<void>;
 }
 
 export interface Api {

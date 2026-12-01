@@ -150,6 +150,10 @@ export function useLiveReplyCheck(active: boolean, onNew?: (count: number) => vo
 }
 export const useConversations = (clientId: string | undefined) => useQuery({ queryKey: ['email', 'conversations', clientId], queryFn: () => api.email.conversations(clientId!), enabled: !!clientId, refetchInterval: 30_000 });
 export const useMarkConversationsRead = () => useCrmMutation((clientId: string) => api.email.markConversationsRead(clientId));
+// Messages page
+export const useMessages = (p: { status?: 'all' | 'unread'; q?: string } = {}) => useQuery({ queryKey: ['email', 'messages', p], queryFn: () => api.email.messages(p), refetchInterval: 30_000, placeholderData: keepPreviousData });
+export const useMessageThread = (key: string | null) => useQuery({ queryKey: ['email', 'message-thread', key], queryFn: () => api.email.messageThread(key!), enabled: !!key, refetchInterval: 30_000 });
+export const useMarkThreadRead = () => useCrmMutation((key: string) => api.email.markThreadRead(key));
 export const useSaveTemplate = () => useCrmMutation((input: TemplateInput) => api.email.saveTemplate(input));
 export const useRemoveTemplate = () => useCrmMutation((id: string) => api.email.removeTemplate(id));
 

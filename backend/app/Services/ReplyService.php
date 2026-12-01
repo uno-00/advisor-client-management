@@ -85,7 +85,7 @@ class ReplyService
                     $uids = array_slice(array_values(array_filter($imap->uidsSince($since), fn ($u) => $u < $box['uidnext'])), -self::BATCH);
                     $out['looked'] = count($uids);
                     foreach ($imap->headers($uids) as $uid => $m) {
-                        $out['saved'] += (int) $this->keep($imap, $uid, $m, $box, $own);
+                        $out['saved'] += (int) $this->keep($imap, $uid, $m, $box, $own, allowNew: false);
                     }
                 }
                 $s->update(['imap_uidvalidity' => $box['uidvalidity'], 'imap_last_uid' => max(0, $box['uidnext'] - 1), 'imap_checked_at' => now(), 'imap_error' => null]);
@@ -113,7 +113,7 @@ class ReplyService
     }
 
     /** Stores the message when it is a client's reply to an email AdvisorDesk sent; anything else is ignored. */
-    private function keep(ImapReader $imap, int $uid, array $m, array $box, string $own): bool
+    private function keep(ImapReader $imap, int $uid, array $m, array $box, string $own, bool $allowNew = true): bool
     {
         $h = MimeMessage::parseHeaders($m['headers']);
         $from = MimeMessage::address($h['from'] ?? '');
@@ -122,14 +122,25 @@ class ReplyService
             return false; // own mail, bounces, out-of-office
         }
         $refs = array_merge(MimeMessage::messageIds($h['in-reply-to'] ?? ''), MimeMessage::messageIds($h['references'] ?? ''));
-        if (! $refs) {
-            return false;
-        }
-        $original = EmailMessage::ownedBy($this->user)->whereIn('message_id', $refs)->where('status', 'sent')->orderByDesc('sent_at')->first();
-        if (! $original) {
-            return false; // not a reply to an email AdvisorDesk sent: never stored
-        }
         $messageId = MimeMessage::messageIds($h['message-id'] ?? '')[0] ?? "uid-{$uid}@{$box['uidvalidity']}";
+        // 1) A reply to an email AdvisorDesk sent (matched by In-Reply-To / References).
+        $original = $refs ? EmailMessage::ownedBy($this->user)->whereIn('message_id', $refs)->where('status', 'sent')->orderByDesc('sent_at')->first() : null;
+        if ($original) {
+            $client = $original->client_id ? Client::find($original->client_id) : null;
+            $threadKey = $original->thread_key ?: $original->message_id;
+        } else {
+            // 2) An email a client wrote first: only from the exact address of one of the advisor's clients.
+            if (! $allowNew) {
+                return false;
+            }
+            $client = Client::ownedBy($this->user)->whereNull('archived_at')->whereRaw('LOWER(email) = ?', [$from['email']])->orderBy('id')->first();
+            if (! $client) {
+                return false; // not from a client and not a reply to AdvisorDesk: never stored
+            }
+            // A follow-up to the client's own earlier message stays in that conversation.
+            $earlier = $refs ? EmailReply::ownedBy($this->user)->whereIn('message_id', $refs)->first() : null;
+            $threadKey = $earlier?->thread_key ?? $messageId;
+        }
         if (EmailReply::ownedBy($this->user)->where('message_id', $messageId)->exists()) {
             return false;
         }
@@ -140,13 +151,13 @@ class ReplyService
         // or the stored time would be off by that offset.
         $received = rescue(fn () => Carbon::parse($h['date'] ?? 'now'), now(), false)->setTimezone(config('app.timezone'));
         // A reply comes after the email it answers (another server's clock may be off), and never in the future.
-        if ($original->sent_at && $received->lessThan($original->sent_at)) {
+        if ($original?->sent_at && $received->lessThan($original->sent_at)) {
             $received = $original->sent_at->copy()->addSecond();
         }
         $r = new EmailReply([
-            'client_id' => $original->client_id,
-            'email_message_id' => $original->id,
-            'thread_key' => $original->thread_key ?: $original->message_id,
+            'client_id' => $client?->id,
+            'email_message_id' => $original?->id,
+            'thread_key' => mb_substr($threadKey, 0, 255),
             'message_id' => mb_substr($messageId, 0, 255),
             'references' => mb_substr(implode(' ', $refs), 0, 2000),
             'from_email' => mb_substr($from['email'], 0, 254),
@@ -159,8 +170,7 @@ class ReplyService
         ]);
         $r->user_id = $this->user->id;
         $r->save();
-        $client = $original->client_id ? Client::find($original->client_id) : null;
-        ActivityFeed::push($this->user, 'email', 'Reply received from '.($client ? ClientService::fullName($client) : $from['email']).': '.($r->subject ?? '(no subject)'), $original->client_id);
+        ActivityFeed::push($this->user, 'email', ($original ? 'Reply received from ' : 'New email from ').($client ? ClientService::fullName($client) : $from['email']).': '.($r->subject ?? '(no subject)'), $client?->id);
 
         return true;
     }
@@ -222,10 +232,85 @@ class ReplyService
     }
 
     /** A client's conversations: every email to them and every reply from them, grouped by thread, newest first. */
+    /** A client's conversations: every email to them and every message from them, grouped by thread, newest first. */
     public function conversations(Client $c): array
     {
-        $threads = [];
         $emails = EmailMessage::ownedBy($this->user)->where('client_id', $c->id)->whereNotIn('status', ['cancelled', 'rejected'])->get();
+        $replies = EmailReply::ownedBy($this->user)->where('client_id', $c->id)->get();
+
+        return $this->threads($emails, $replies);
+    }
+
+    /**
+     * Messages page: every conversation in which a client wrote (replies and emails they started), newest first.
+     * Conversations with only our own emails stay in Email Center.
+     */
+    public function messageThreads(array $p): array
+    {
+        $replies = EmailReply::ownedBy($this->user)->with('client')->get();
+        $keys = $replies->pluck('thread_key')->unique()->all();
+        $emails = $keys ? EmailMessage::ownedBy($this->user)->whereIn('thread_key', $keys)->whereNotIn('status', ['cancelled', 'rejected'])->get() : collect();
+        $clients = $replies->pluck('client', 'thread_key');
+        $search = mb_strtolower(trim((string) ($p['q'] ?? '')));
+        $rows = [];
+        foreach ($this->threads($emails, $replies) as $t) {
+            $client = $clients->get($t['key']);
+            $first = collect($t['items'])->firstWhere('direction', 'in');
+            $last = end($t['items']);
+            $row = array_filter([
+                'key' => $t['key'],
+                'clientId' => $client ? (string) $client->id : null,
+                'clientName' => $client ? ClientService::fullName($client) : ($first['fromName'] ?? 'Unknown sender'),
+                'clientEmail' => $client?->email ?? ($first['fromEmail'] ?? null),
+                'subject' => $t['subject'],
+                'lastAt' => $t['lastAt'],
+                'unread' => $t['unread'],
+                'preview' => mb_substr(preg_replace('/\s+/', ' ', $last['body']), 0, 140),
+                'lastFrom' => $last['direction'] === 'out' ? 'you' : 'client',
+            ], fn ($v) => $v !== null);
+            if (($p['status'] ?? 'all') === 'unread' && ! $t['unread']) {
+                continue;
+            }
+            if ($search !== '') {
+                $hay = mb_strtolower($row['clientName'].' '.($row['clientEmail'] ?? '').' '.$t['subject'].' '.implode(' ', array_column($t['items'], 'body')));
+                if (! str_contains($hay, $search)) {
+                    continue;
+                }
+            }
+            $rows[] = $row;
+        }
+
+        return $rows;
+    }
+
+    /** One conversation of the Messages page, with its client. */
+    public function messageThread(string $key): array
+    {
+        $replies = EmailReply::ownedBy($this->user)->with('client')->where('thread_key', $key)->get();
+        if ($replies->isEmpty()) {
+            throw (new ModelNotFoundException)->setModel('Conversation');
+        }
+        $emails = EmailMessage::ownedBy($this->user)->where('thread_key', $key)->whereNotIn('status', ['cancelled', 'rejected'])->get();
+        $thread = $this->threads($emails, $replies)[0];
+        $client = $replies->first()->client;
+
+        return $thread + ['client' => array_filter([
+            'id' => $client ? (string) $client->id : null,
+            'name' => $client ? ClientService::fullName($client) : ($replies->first()->from_name ?: $replies->first()->from_email),
+            'firstName' => $client?->first_name,
+            'email' => $client?->email ?? $replies->first()->from_email,
+        ], fn ($v) => $v !== null)];
+    }
+
+    public function markThreadRead(string $key): void
+    {
+        EmailReply::ownedBy($this->user)->where('thread_key', $key)->whereNull('read_at')->update(['read_at' => now()]);
+    }
+
+    /** Groups emails (ours) and messages (the client's) into conversations, each oldest message first. */
+    private function threads($emails, $replies): array
+    {
+        $threads = [];
         foreach ($emails as $e) {
             $key = $e->thread_key ?: "email:{$e->id}";
             $at = ($e->sent_at ?? $e->scheduled_for ?? $e->created_at)->toIso8601String();
@@ -234,12 +319,11 @@ class ReplyService
                 'at' => $at, 'status' => $e->status, 'scheduledFor' => $e->scheduled_for?->copy()->setTimezone('Asia/Manila')->format('Y-m-d\TH:i'),
             ];
         }
-        $replies = EmailReply::ownedBy($this->user)->where('client_id', $c->id)->get();
         foreach ($replies as $r) {
             $threads[$r->thread_key]['items'][] = [
                 'id' => "in-{$r->id}", 'direction' => 'in', 'replyId' => (string) $r->id, 'subject' => $r->subject ?? '', 'body' => $r->body,
                 'fullBody' => $r->full_body, 'attachments' => $r->attachment_names ?: [], 'at' => $r->received_at->toIso8601String(), 'read' => $r->read_at !== null,
-                'fromName' => $r->from_name ?: $r->from_email,
+                'fromName' => $r->from_name ?: $r->from_email, 'fromEmail' => $r->from_email,
             ];
         }
         $out = [];
@@ -247,11 +331,11 @@ class ReplyService
             usort($t['items'], fn ($a, $b) => strcmp($a['at'], $b['at']));
             $lastIn = collect($t['items'])->where('direction', 'in')->last();
             $out[] = [
-                'key' => $key,
-                'subject' => preg_replace('/^(re|fwd?):\s*/i', '', $t['items'][0]['subject'] ?? '') ?: '(no subject)',
+                'key' => (string) $key,
+                'subject' => preg_replace('/^((re|fwd?):\s*)+/i', '', $t['items'][0]['subject'] ?? '') ?: '(no subject)',
                 'lastAt' => end($t['items'])['at'],
                 'unread' => collect($t['items'])->where('direction', 'in')->where('read', false)->count(),
-                'replyToId' => $lastIn['replyId'] ?? null, // the client's latest reply (what "Reply" answers)
+                'replyToId' => $lastIn['replyId'] ?? null, // the client's latest message (what "Reply" answers)
                 'items' => array_map(fn ($i) => array_filter($i, fn ($v) => $v !== null), $t['items']),
             ];
         }

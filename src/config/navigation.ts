@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Mail,
+  MessagesSquare,
   Settings,
   ShieldAlert,
   Truck,
@@ -23,7 +24,7 @@ export interface NavItem {
   path: string;
   icon: LucideIcon;
   description: string;
-  badgeKey?: 'lapses' | 'tasks' | 'approvals';
+  badgeKey?: 'lapses' | 'tasks' | 'approvals' | 'messages';
 }
 
 export interface NavSection {
@@ -68,7 +69,8 @@ export const navSections: NavSection[] = [
     title: 'Workspace',
     items: [
       { label: 'Tasks', path: '/tasks', icon: ListChecks, description: 'Your to-dos, follow-ups and reminders.', badgeKey: 'tasks' },
-      { label: 'Email Center', path: '/email', icon: Mail, description: 'Templates, campaigns and automated greetings.', badgeKey: 'approvals' },
+      { label: 'Messages', path: '/messages', icon: MessagesSquare, description: 'Conversations with clients: their replies and emails.', badgeKey: 'messages' },
+      { label: 'Email Center', path: '/email', icon: Mail, description: 'Approvals, templates, campaigns and automated greetings.', badgeKey: 'approvals' },
       { label: 'Reports & Analytics', path: '/reports', icon: BarChart3, description: 'Production, persistency and activity reports.' },
       { label: 'Settings', path: '/settings', icon: Settings, description: 'Profile, preferences and automation rules.' },
     ],

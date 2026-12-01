@@ -83,7 +83,7 @@ function Bubble({ item, clientName }: { item: ConversationItem; clientName: stri
 }
 
 /** The conversation, oldest first, with a date line whenever the day changes. */
-function Messages({ items, clientName }: { items: ConversationItem[]; clientName: string }) {
+export function Messages({ items, clientName }: { items: ConversationItem[]; clientName: string }) {
   return (
     <div className="space-y-3">
       {items.map((i, idx) => (

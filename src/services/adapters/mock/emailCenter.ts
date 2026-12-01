@@ -2,7 +2,7 @@
 // "send" is a simulation: no email leaves this computer.
 import type { EmailApi } from '@/services/contracts';
 import type { Client, EmailDraft } from '@/types/domain';
-import type { ComposeInput, ConversationItem, DraftRow, TemplateInput } from '@/types/modules';
+import type { ComposeInput, ConversationItem, DraftRow, MessageThread, TemplateInput } from '@/types/modules';
 import { todayManila, normalizeScheduleAt, nowManilaMinute } from '@/lib/manila';
 import { formatPeso } from '@/lib/money';
 import { balanceCents } from '@/lib/premiums';
@@ -209,4 +209,42 @@ export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
         .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
     }, 200),
   markConversationsRead: () => simulate(() => undefined, 100),
+
+  // Demo mode: the sample answers under sent emails also fill the Messages page, so it can be tried.
+  messages: (params) =>
+    simulate(() => {
+      const search = (params?.q ?? '').trim().toLowerCase();
+      const rows = demoThreads()
+        .filter((t) => params?.status !== 'unread' || t.unread > 0)
+        .map((t) => {
+          const last = t.items[t.items.length - 1];
+          return { key: t.key, clientId: t.client.id, clientName: t.client.name, clientEmail: t.client.email, subject: t.subject, lastAt: t.lastAt, unread: t.unread, preview: last.body.replace(/\s+/g, ' ').slice(0, 140), lastFrom: last.direction === 'out' ? ('you' as const) : ('client' as const) };
+        })
+        .filter((r) => !search || `${r.clientName} ${r.clientEmail ?? ''} ${r.subject} ${r.preview}`.toLowerCase().includes(search));
+      return { rows, unread: 0, mailbox: { configured: false } };
+    }, 200),
+  messageThread: (key) =>
+    simulate(() => {
+      const t = demoThreads().find((x) => x.key === key);
+      if (!t) throw notFound('Conversation');
+      return t;
+    }, 200),
+  markThreadRead: () => simulate(() => undefined, 100),
 };
+
+function demoThreads(): MessageThread[] {
+  const s = getState();
+  return s.drafts
+    .filter((d) => d.status === 'sent' && d.sentAt)
+    .map((d) => {
+      const c = s.clients.find((x) => x.id === d.clientId);
+      const name = clientName(d.clientId);
+      const replyAt = new Date(Date.parse(d.sentAt!) + 45 * 60_000).toISOString();
+      const items: ConversationItem[] = [
+        { id: `out-${d.id}`, direction: 'out', emailId: d.id, subject: d.subject, body: d.body ?? '', at: d.sentAt!, status: d.status },
+        { id: `in-demo-${d.id}`, direction: 'in', replyId: `demo-${d.id}`, subject: `Re: ${d.subject}`, body: 'Thank you po! Noted, I will settle it this week.', at: replyAt, read: true, fromName: name },
+      ];
+      return { key: `email:${d.id}`, subject: d.subject, lastAt: replyAt, unread: 0, replyToId: `demo-${d.id}`, items, client: { id: d.clientId, name, firstName: c?.firstName, email: c?.email } };
+    })
+    .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+}

@@ -60,6 +60,28 @@ class EngagementController extends Controller
         return ApiResponse::success($res + ['mailbox' => ReplyService::lastCheck($r->user()->fresh())]);
     }
 
+    /** GET /messages — every conversation in which a client wrote, newest first. */
+    public function messages(Request $r): JsonResponse
+    {
+        $s = $this->replies($r);
+
+        return ApiResponse::success($s->messageThreads($r->query()), 200, ['mailbox' => ReplyService::lastCheck($r->user()), 'unread' => $s->unreadCount()]);
+    }
+
+    /** GET /messages/thread?key=… */
+    public function messageThread(Request $r): JsonResponse
+    {
+        return ApiResponse::success($this->replies($r)->messageThread((string) $r->query('key', '')));
+    }
+
+    /** POST /messages/thread/read {key} */
+    public function readMessageThread(Request $r): Response
+    {
+        $this->replies($r)->markThreadRead((string) $r->input('key', ''));
+
+        return ApiResponse::noContent();
+    }
+
     public function conversations(Request $r, string $id): JsonResponse
     {
         $client = (new ClientService($r->user()))->find($id);

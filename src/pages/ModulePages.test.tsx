@@ -7,11 +7,13 @@ import { appRoutes } from '@/app/router';
 import { allNavItems } from '@/config/navigation';
 import { UiProvider } from '@/context/UiContext';
 import { dayOffset, setClock } from '@/lib/manila';
+import { api } from '@/services';
 import { getState, resetStore } from '@/services/adapters/mock/store';
 import AfterSalesPage from './AfterSalesPage';
 import CelebrationsPage from './CelebrationsPage';
 import EmailCenterPage from './EmailCenterPage';
 import LapsesPage from './LapsesPage';
+import MessagesPage from './MessagesPage';
 import NewBusinessPage from './NewBusinessPage';
 import PaymentsPage from './PaymentsPage';
 import PipelinePage from './PipelinePage';
@@ -249,6 +251,45 @@ describe('Email Center page', () => {
     expect(await screen.findByText(/1 draft created/, {}, SLOW)).toBeInTheDocument();
     expect(getState().drafts.length).toBe(before + 1);
     expect(getState().drafts[0]).toMatchObject({ status: 'pending_approval', subject: 'Hello' });
+  });
+});
+
+describe('Messages page', () => {
+  it('lists conversations, opens one as a chat with a reply box, and goes back to the list', async () => {
+    const d = getState().drafts.find((x) => x.status === 'pending_approval')!;
+    await api.email.approve(d.id);
+    await api.email.send(d.id);
+    renderAt('/messages', <MessagesPage />);
+    const list = await screen.findByRole('list', { name: 'Conversations' }, SLOW);
+    expect(screen.queryByLabelText('Your reply')).not.toBeInTheDocument();
+    await userEvent.click(within(list).getAllByRole('button')[0]);
+    expect((await screen.findAllByText(d.subject, { exact: false }, SLOW)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Thank you po! Noted, I will settle it this week.', {}, SLOW)).length).toBeGreaterThan(0);
+    expect(await screen.findByLabelText('Your reply', {}, SLOW)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to conversations' }));
+    expect(await screen.findByText('Choose a conversation')).toBeInTheDocument();
+  });
+
+  it('search narrows the list and says when nothing matches', async () => {
+    renderAt('/messages?q=nothing-like-this', <MessagesPage />);
+    expect(await screen.findByText('No conversations match', {}, SLOW)).toBeInTheDocument();
+  });
+
+  it('is in the sidebar, and the old Email Center → Replies link opens Messages', async () => {
+    expect(allNavItems.some((i) => i.path === '/messages' && i.badgeKey === 'messages')).toBe(true);
+    render(
+      <Providers>
+        <UiProvider>
+          <MemoryRouter initialEntries={['/email?tab=replies']}>
+            <Routes>
+              <Route path="/email" element={<EmailCenterPage />} />
+              <Route path="/messages" element={<p>messages page</p>} />
+            </Routes>
+          </MemoryRouter>
+        </UiProvider>
+      </Providers>,
+    );
+    expect(await screen.findByText('messages page')).toBeInTheDocument();
   });
 });
 

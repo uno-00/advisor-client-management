@@ -60,6 +60,24 @@ class ImapReader
         }
     }
 
+    /** UIDs of messages received on or after a date (Y-m-d). Only their routing headers are looked at. */
+    public function uidsSince(string $date): array
+    {
+        $uids = [];
+        foreach ($this->command('UID SEARCH SINCE '.date('j-M-Y', strtotime($date))) as $r) {
+            if (preg_match('/^\* SEARCH(.*)$/', $r['line'], $m)) {
+                foreach (preg_split('/\s+/', trim($m[1])) as $u) {
+                    if (ctype_digit($u)) {
+                        $uids[] = (int) $u;
+                    }
+                }
+            }
+        }
+        sort($uids);
+
+        return $uids;
+    }
+
     /** UIDs of messages that arrived after $afterUid (never older mail). */
     public function newUids(int $afterUid): array
     {

@@ -34,6 +34,11 @@ class FakeMailbox extends ImapReader
 
     public function close(): void {}
 
+    public function uidsSince(string $date): array
+    {
+        return array_keys($this->messages);
+    }
+
     public function newUids(int $afterUid): array
     {
         return array_values(array_filter(array_keys($this->messages), fn ($u) => $u > $afterUid));
@@ -103,6 +108,23 @@ class EmailRepliesTest extends TestCase
         $this->assertTrue($r['started']);
         $this->assertSame(0, EmailReply::count());
         $this->assertSame(50, $this->u->settingsOrDefault()->fresh()->imap_last_uid);
+    }
+
+    /** A client who answers before the very first check is not missed (and personal mail is still not stored). */
+    public function test_first_check_still_picks_up_replies_to_advisordesk_emails(): void
+    {
+        $this->setUpAdvisor();
+        $sent = $this->sentEmail(); // sent before the mailbox was ever checked
+        $box = new FakeMailbox([
+            40 => $this->raw('Friend <friend@example.com>', 'Lunch?', 'personal mail'),
+            41 => $this->raw('Rosa Lim <rosa@example.com>', 'Re: Your premium', 'Quick reply po', $sent->message_id),
+        ]);
+        $r = (new ReplyService($this->u))->fetch($box);
+
+        $this->assertTrue($r['started']);
+        $this->assertSame(1, $r['saved']);
+        $this->assertSame('Quick reply po', EmailReply::sole()->body);
+        $this->assertSame(41, $this->u->settingsOrDefault()->fresh()->imap_last_uid);
     }
 
     public function test_only_replies_to_emails_sent_from_advisordesk_are_kept(): void

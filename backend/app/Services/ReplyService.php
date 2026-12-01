@@ -57,6 +57,17 @@ class ReplyService
             $box = $imap->open();
             // First check (or the mailbox was rebuilt): only remember where the inbox is. Nothing older is read.
             if (! $s->imap_uidvalidity || (int) $s->imap_uidvalidity !== $box['uidvalidity'] || $s->imap_last_uid === null) {
+                // Replies to emails AdvisorDesk has already sent (since the first of them) are still picked up, so a quick
+                // reply that arrived before this first check is not missed. Only those are kept; other mail is not read.
+                $first = EmailMessage::ownedBy($this->user)->where('status', 'sent')->whereNotNull('message_id')->min('sent_at');
+                if ($first) {
+                    $since = Carbon::parse($first)->subDay()->toDateString();
+                    $uids = array_slice(array_values(array_filter($imap->uidsSince($since), fn ($u) => $u < $box['uidnext'])), -self::BATCH);
+                    $out['looked'] = count($uids);
+                    foreach ($imap->headers($uids) as $uid => $m) {
+                        $out['saved'] += (int) $this->keep($imap, $uid, $m, $box, $own);
+                    }
+                }
                 $s->update(['imap_uidvalidity' => $box['uidvalidity'], 'imap_last_uid' => max(0, $box['uidnext'] - 1), 'imap_checked_at' => now(), 'imap_error' => null]);
                 $out['started'] = true;
 
@@ -67,51 +78,7 @@ class ReplyService
             $last = (int) $s->imap_last_uid;
             foreach ($imap->headers($uids) as $uid => $m) {
                 $last = max($last, $uid);
-                $h = MimeMessage::parseHeaders($m['headers']);
-                $from = MimeMessage::address($h['from'] ?? '');
-                $auto = strtolower($h['auto-submitted'] ?? 'no');
-                if ($from['email'] === '' || $from['email'] === $own || preg_match('/^(mailer-daemon|postmaster)@/', $from['email']) || ($auto !== '' && $auto !== 'no')) {
-                    continue; // own mail, bounces, out-of-office
-                }
-                $refs = array_merge(MimeMessage::messageIds($h['in-reply-to'] ?? ''), MimeMessage::messageIds($h['references'] ?? ''));
-                if (! $refs) {
-                    continue;
-                }
-                $original = EmailMessage::ownedBy($this->user)->whereIn('message_id', $refs)->where('status', 'sent')->orderByDesc('sent_at')->first();
-                if (! $original) {
-                    continue; // not a reply to an email AdvisorDesk sent: never stored
-                }
-                $messageId = MimeMessage::messageIds($h['message-id'] ?? '')[0] ?? "uid-{$uid}@{$box['uidvalidity']}";
-                if (EmailReply::ownedBy($this->user)->where('message_id', $messageId)->exists()) {
-                    continue;
-                }
-                $mime = $m['size'] > self::MAX_BYTES ? null : MimeMessage::parse($imap->message($uid));
-                $full = $mime?->text ?? '(This reply is too large to show here. Open it in Gmail.)';
-                $visible = MimeMessage::withoutQuote($full);
-                $received = rescue(fn () => Carbon::parse($h['date'] ?? 'now'), now(), false);
-                // A reply comes after the email it answers (another server's clock may be off), and never in the future.
-                if ($original->sent_at && $received->lessThan($original->sent_at)) {
-                    $received = $original->sent_at->copy()->addSecond();
-                }
-                $r = new EmailReply([
-                    'client_id' => $original->client_id,
-                    'email_message_id' => $original->id,
-                    'thread_key' => $original->thread_key ?: $original->message_id,
-                    'message_id' => mb_substr($messageId, 0, 255),
-                    'references' => mb_substr(implode(' ', $refs), 0, 2000),
-                    'from_email' => mb_substr($from['email'], 0, 254),
-                    'from_name' => mb_substr($from['name'], 0, 160) ?: null,
-                    'subject' => mb_substr($h['subject'] ?? '', 0, 255) ?: null,
-                    'body' => $visible,
-                    'full_body' => $visible !== $full ? $full : null,
-                    'attachment_names' => $mime?->attachments ?: null,
-                    'received_at' => $received->isFuture() ? now() : $received,
-                ]);
-                $r->user_id = $this->user->id;
-                $r->save();
-                $out['saved']++;
-                $client = $original->client_id ? Client::find($original->client_id) : null;
-                ActivityFeed::push($this->user, 'email', 'Reply received from '.($client ? ClientService::fullName($client) : $from['email']).': '.($r->subject ?? '(no subject)'), $original->client_id);
+                $out['saved'] += (int) $this->keep($imap, $uid, $m, $box, $own);
             }
             $s->update(['imap_last_uid' => $last, 'imap_checked_at' => now(), 'imap_error' => null]);
         } catch (Throwable $e) {
@@ -123,6 +90,57 @@ class ReplyService
         }
 
         return $out;
+    }
+
+    /** Stores the message when it is a client's reply to an email AdvisorDesk sent; anything else is ignored. */
+    private function keep(ImapReader $imap, int $uid, array $m, array $box, string $own): bool
+    {
+        $h = MimeMessage::parseHeaders($m['headers']);
+        $from = MimeMessage::address($h['from'] ?? '');
+        $auto = strtolower($h['auto-submitted'] ?? 'no');
+        if ($from['email'] === '' || $from['email'] === $own || preg_match('/^(mailer-daemon|postmaster)@/', $from['email']) || ($auto !== '' && $auto !== 'no')) {
+            return false; // own mail, bounces, out-of-office
+        }
+        $refs = array_merge(MimeMessage::messageIds($h['in-reply-to'] ?? ''), MimeMessage::messageIds($h['references'] ?? ''));
+        if (! $refs) {
+            return false;
+        }
+        $original = EmailMessage::ownedBy($this->user)->whereIn('message_id', $refs)->where('status', 'sent')->orderByDesc('sent_at')->first();
+        if (! $original) {
+            return false; // not a reply to an email AdvisorDesk sent: never stored
+        }
+        $messageId = MimeMessage::messageIds($h['message-id'] ?? '')[0] ?? "uid-{$uid}@{$box['uidvalidity']}";
+        if (EmailReply::ownedBy($this->user)->where('message_id', $messageId)->exists()) {
+            return false;
+        }
+        $mime = $m['size'] > self::MAX_BYTES ? null : MimeMessage::parse($imap->message($uid));
+        $full = $mime?->text ?? '(This reply is too large to show here. Open it in Gmail.)';
+        $visible = MimeMessage::withoutQuote($full);
+        $received = rescue(fn () => Carbon::parse($h['date'] ?? 'now'), now(), false);
+        // A reply comes after the email it answers (another server's clock may be off), and never in the future.
+        if ($original->sent_at && $received->lessThan($original->sent_at)) {
+            $received = $original->sent_at->copy()->addSecond();
+        }
+        $r = new EmailReply([
+            'client_id' => $original->client_id,
+            'email_message_id' => $original->id,
+            'thread_key' => $original->thread_key ?: $original->message_id,
+            'message_id' => mb_substr($messageId, 0, 255),
+            'references' => mb_substr(implode(' ', $refs), 0, 2000),
+            'from_email' => mb_substr($from['email'], 0, 254),
+            'from_name' => mb_substr($from['name'], 0, 160) ?: null,
+            'subject' => mb_substr($h['subject'] ?? '', 0, 255) ?: null,
+            'body' => $visible,
+            'full_body' => $visible !== $full ? $full : null,
+            'attachment_names' => $mime?->attachments ?: null,
+            'received_at' => $received->isFuture() ? now() : $received,
+        ]);
+        $r->user_id = $this->user->id;
+        $r->save();
+        $client = $original->client_id ? Client::find($original->client_id) : null;
+        ActivityFeed::push($this->user, 'email', 'Reply received from '.($client ? ClientService::fullName($client) : $from['email']).': '.($r->subject ?? '(no subject)'), $original->client_id);
+
+        return true;
     }
 
     // ------------------------------------------------------------------ reading

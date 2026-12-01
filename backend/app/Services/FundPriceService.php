@@ -159,8 +159,9 @@ final class FundPriceService
         try {
             $res = Http::timeout(20)
                 ->withUserAgent('AdvisorDesk/1.0 (private advisor CRM; reads the daily PRULink Peso fund prices once a day)')
-                // Verify the site's certificate with the Windows certificate store (PHP here has no CA bundle).
-                ->withOptions(['curl' => [CURLOPT_SSL_OPTIONS => CURLSSLOPT_NATIVE_CA]])
+                // On Windows, verify the site's certificate with the Windows certificate store (that PHP has no CA
+                // bundle). Linux servers (Hostinger) use their own CA bundle.
+                ->withOptions(PHP_OS_FAMILY === 'Windows' ? ['curl' => [CURLOPT_SSL_OPTIONS => CURLSSLOPT_NATIVE_CA]] : [])
                 ->get(self::SOURCE_URL);
             if (! $res->successful()) {
                 throw new RuntimeException("The fund prices page answered with HTTP {$res->status()}.");

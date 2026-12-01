@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -43,6 +44,11 @@ class AppServiceProvider extends ServiceProvider
     {
         // Catch mistakes early in development: lazy-loading in loops, silently dropped attributes.
         Model::shouldBeStrict(! $this->app->isProduction());
+
+        // Online (production) every link the app builds is https://.
+        if ($this->app->isProduction()) {
+            URL::forceScheme('https');
+        }
 
         foreach (self::OWNED_MODELS as $model) {
             Gate::policy($model, OwnedModelPolicy::class);

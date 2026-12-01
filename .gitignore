@@ -5,3 +5,7 @@ dist
 
 # OCR engine copied from node_modules by scripts/copy-ocr-assets.mjs
 public/ocr
+
+# Deploy packages (contain the app key and data) and local tools
+/deploy/
+/tools/

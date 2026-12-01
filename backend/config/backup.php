@@ -3,7 +3,8 @@
 // Full backups of AdvisorDesk (MySQL database + stored files), kept on this computer.
 return [
     // Folder with mysqldump.exe and mysql.exe (XAMPP's MySQL/MariaDB client tools).
-    'mysql_bin' => env('MYSQL_BIN_DIR', 'C:\\xampp\\mysql\\bin'),
+    // Folder with mysqldump and mysql: XAMPP's on Windows, the system's on a Linux server (e.g. Hostinger).
+    'mysql_bin' => env('MYSQL_BIN_DIR', PHP_OS_FAMILY === 'Windows' ? 'C:\\xampp\\mysql\\bin' : '/usr/bin'),
 
     // How many backup files to keep (oldest are removed first).
     'keep' => (int) env('BACKUP_KEEP', 14),

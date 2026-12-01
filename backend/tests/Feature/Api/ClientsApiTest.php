@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api;
 
 use App\Models\Client;
+use App\Models\Task;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -24,6 +25,20 @@ class ClientsApiTest extends TestCase
     {
         $this->getJson('/api/v1/clients')->assertStatus(401);
         $this->getJson('/api/v1/tasks')->assertStatus(401);
+    }
+
+    /** Regression: a client's profile with tasks linked to them (e.g. made by the automation) must open. */
+    public function test_client_profile_opens_with_linked_tasks(): void
+    {
+        $this->actingAs($u = User::factory()->create());
+        $c = $u->clients()->create(['first_name' => 'Rosa', 'last_name' => 'Lim', 'status' => 'active', 'birth_date' => '1980-01-01']);
+        $t = $c->hasMany(Task::class)->make(['title' => 'Follow up overdue premium', 'due_date' => '2026-12-01', 'priority' => 'High', 'status' => 'Pending', 'category' => 'Follow-up']);
+        $t->user_id = $u->id;
+        $t->save();
+
+        $this->getJson("/api/v1/clients/{$c->id}")->assertOk()
+            ->assertJsonPath('data.tasks.0.title', 'Follow up overdue premium')
+            ->assertJsonPath('data.tasks.0.clientName', 'Rosa Lim');
     }
 
     public function test_create_list_show_update_and_filters(): void

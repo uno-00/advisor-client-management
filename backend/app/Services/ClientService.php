@@ -166,7 +166,9 @@ final class ClientService
             ->filter(fn ($i) => Premiums::isOverdue($i, $today))
             ->sum(fn ($i) => Premiums::balance($i));
 
-        $tasks = Task::ownedBy($this->user)->where('client_id', $c->id)->orderBy('due_date')->get()->map(fn (Task $t) => TaskService::present($t))->all();
+        // Every task here belongs to this client: attach it instead of loading it again per task.
+        $tasks = Task::ownedBy($this->user)->where('client_id', $c->id)->orderBy('due_date')->get()
+            ->map(fn (Task $t) => TaskService::present($t->setRelation('client', $c)))->all();
         $timeline = $c->hasMany(Activity::class)->latest('created_at')->limit(50)->get()->map(fn ($a) => ActivityFeed::present($a))->all();
 
         return [

@@ -84,7 +84,9 @@ class DatabaseBackup
         $name = 'advisordesk-'.now('Asia/Manila')->format('Y-m-d-His').($label === 'before-restore' ? '-before-restore' : '').'.zip';
         $zipPath = $dir.DIRECTORY_SEPARATOR.$name;
 
-        $sql = $this->run([$this->tool('mysqldump'), ...$this->connArgs(), '--single-transaction', '--quick', '--no-tablespaces', '--skip-comments', $c['database']]);
+        $sql = self::canRunTools()
+            ? $this->run([$this->tool('mysqldump'), ...$this->connArgs(), '--single-transaction', '--quick', '--no-tablespaces', '--skip-comments', $c['database']])
+            : $this->phpDump($c['database']);
 
         $zip = new ZipArchive;
         if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
@@ -222,6 +224,48 @@ class DatabaseBackup
         } catch (\Throwable) {
             // left behind; nothing live is in it
         }
+    }
+
+    /**
+     * Whether the MySQL tools can be run. Web hosting (e.g. Hostinger) disables proc_open; then backups are made
+     * in PHP instead (config backup.php_dump forces that, e.g. to test it).
+     */
+    public static function canRunTools(): bool
+    {
+        return function_exists('proc_open') && ! config('backup.php_dump');
+    }
+
+    /**
+     * The same kind of SQL file mysqldump makes (DROP + CREATE + INSERT per table), written in PHP from one
+     * consistent snapshot of the database. Loads back with phpMyAdmin → Import or the mysql tool.
+     */
+    private function phpDump(string $database): string
+    {
+        $pdo = DB::connection()->getPdo();
+        $out = '-- AdvisorDesk backup (made in PHP) — '.now()->toIso8601String()."\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\nSET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';\n";
+        DB::statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        DB::beginTransaction(); // one consistent snapshot of every table
+        try {
+            foreach ($this->tables($database) as $t) {
+                $create = array_values((array) DB::selectOne("SHOW CREATE TABLE `{$t}`"))[1];
+                $out .= "\nDROP TABLE IF EXISTS `{$t}`;\n{$create};\n";
+                $batch = [];
+                foreach (DB::table($t)->cursor() as $row) {
+                    $batch[] = '('.implode(',', array_map(fn ($v) => $v === null ? 'NULL' : $pdo->quote((string) $v), (array) $row)).')';
+                    if (count($batch) === 200) {
+                        $out .= "INSERT INTO `{$t}` VALUES ".implode(",\n", $batch).";\n";
+                        $batch = [];
+                    }
+                }
+                if ($batch) {
+                    $out .= "INSERT INTO `{$t}` VALUES ".implode(",\n", $batch).";\n";
+                }
+            }
+        } finally {
+            DB::commit();
+        }
+
+        return $out."\nSET FOREIGN_KEY_CHECKS=1;\n";
     }
 
     private function tables(string $database): array

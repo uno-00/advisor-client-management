@@ -6,6 +6,10 @@ return [
     // Folder with mysqldump and mysql: XAMPP's on Windows, the system's on a Linux server (e.g. Hostinger).
     'mysql_bin' => env('MYSQL_BIN_DIR', PHP_OS_FAMILY === 'Windows' ? 'C:\\xampp\\mysql\\bin' : '/usr/bin'),
 
+    // Make backups in PHP instead of with mysqldump. Automatic when proc_open is disabled (web hosting);
+    // BACKUP_PHP_DUMP=true forces it.
+    'php_dump' => (bool) env('BACKUP_PHP_DUMP', false),
+
     // How many backup files to keep (oldest are removed first).
     'keep' => (int) env('BACKUP_KEEP', 14),
 

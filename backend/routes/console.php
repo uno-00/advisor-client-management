@@ -21,8 +21,6 @@ Artisan::command('funds:refresh', function (FundPriceService $prices) {
     $overview['ok'] ? $this->info("Saved {$saved} PRULink Peso Fund prices.") : $this->error($overview['message']);
 })->purpose('Fetch the latest PRULink Peso Fund prices');
 
-Schedule::command('funds:refresh')->timezone('Asia/Manila')->weekdays()->at('13:00');
-
 // ---- Automation: reminder and greeting drafts (approval needed), tasks, scheduled sends ----
 
 Artisan::command('automation:run', function () {
@@ -36,10 +34,6 @@ Artisan::command('automation:run', function () {
     }
 })->purpose('Prepare the day\'s reminder/greeting drafts and tasks, and send approved scheduled emails');
 
-// Every hour from 06:00 to 21:00 Manila: the first run of the day does the work; later runs only catch up
-// (e.g. the computer was off at 6) — repeating never creates anything twice.
-Schedule::command('automation:run')->timezone('Asia/Manila')->hourly()->between('6:00', '21:00')->withoutOverlapping();
-
 // Approved emails go out at the date and time you chose: checked every minute (paused automation → nothing is sent).
 Artisan::command('emails:send-scheduled', function () {
     foreach (User::query()->where('is_active', true)->get() as $u) {
@@ -52,7 +46,6 @@ Artisan::command('emails:send-scheduled', function () {
         }
     }
 })->purpose('Send approved emails whose scheduled date and time has come');
-Schedule::command('emails:send-scheduled')->everyMinute()->withoutOverlapping(5);
 
 // ---- Full backups (database + stored files) in backend/storage/app/private/backups ----
 
@@ -127,10 +120,35 @@ Artisan::command('backup:restore {file? : Backup file name} {--force : Do not as
     return 0;
 })->purpose('Restore a backup (asks first; saves the current data before restoring)');
 
-// Once a day while the computer is on: the scheduler checks every hour and backs up when the newest backup is 20+ hours old.
-Schedule::command('backup:run --if-older-than=20')->hourly()->withoutOverlapping();
+// ---- Schedule ----
+// Every job runs INSIDE the scheduler process (Schedule::call + Artisan::call), not as a separate process
+// (Schedule::command): web hosting such as Hostinger disables proc_open, which separate processes need.
+// The cron job runs "php artisan schedule:run" every minute.
+$job = function (string $command): Closure {
+    return function () use ($command) {
+        $code = Artisan::call($command);
+        $out = trim(Artisan::output());
+        if ($code !== 0) {
+            logger()->error("Scheduled job failed: {$command}", ['output' => mb_substr($out, 0, 2000)]);
+        }
 
-// Every Sunday: prove the newest backup restores (into a temporary database; the real data is not touched).
-// A failure is written to the log (backend/storage/logs) so it is noticed.
-Schedule::command('backup:verify')->timezone('Asia/Manila')->sundays()->at('12:30')->withoutOverlapping()
-    ->onFailure(fn () => logger()->error('Weekly backup check failed: the newest backup did not restore completely. Run "php artisan backup:verify" in the backend folder.'));
+        return $code === 0;
+    };
+};
+
+// Approved emails go out at the date and time chosen (checked every minute).
+Schedule::call($job('emails:send-scheduled'))->name('emails:send-scheduled')->everyMinute()->withoutOverlapping(5);
+
+// Automation every hour 06:00–21:00 Manila: the first run of the day does the work; later runs only catch up.
+Schedule::call($job('automation:run'))->name('automation:run')->timezone('Asia/Manila')->hourly()->between('6:00', '21:00')->withoutOverlapping(30);
+
+// PRULink Peso Fund prices, weekdays after Pru Life UK posts them.
+Schedule::call($job('funds:refresh'))->name('funds:refresh')->timezone('Asia/Manila')->weekdays()->at('13:00');
+
+// A full backup once a day (checked hourly; backs up when the newest backup is 20+ hours old).
+Schedule::call($job('backup:run --if-older-than=20'))->name('backup:run')->hourly()->withoutOverlapping(30);
+
+// Every Sunday: prove the newest backup restores. Needs the MySQL tools (not available on web hosting, where
+// Hostinger's own backups are used for restores), so it only runs where separate processes are allowed.
+Schedule::call($job('backup:verify'))->name('backup:verify')->timezone('Asia/Manila')->sundays()->at('12:30')
+    ->when(fn () => function_exists('proc_open'))->withoutOverlapping(60);

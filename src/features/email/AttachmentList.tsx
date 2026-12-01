@@ -35,7 +35,7 @@ export function AttachmentList({ names, replyId, clientId }: { names: string[]; 
             <li key={`${i}-${name}`} className="flex items-center gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 ring-1 ring-line">
               <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden />
               {url ? (
-                <a href={url} target="_blank" rel="noopener noreferrer" title={`Open ${name}`} className="min-w-0 flex-1 truncate text-xs font-medium text-navy-600 underline-offset-2 hover:underline">
+                <a href={url} target="_blank" rel="noopener" title={`Open ${name}`} className="min-w-0 flex-1 truncate text-xs font-medium text-navy-600 underline-offset-2 hover:underline">
                   {name}
                 </a>
               ) : (

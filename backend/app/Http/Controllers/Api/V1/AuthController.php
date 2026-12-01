@@ -38,10 +38,10 @@ class AuthController extends Controller
     private const PENDING_MINUTES = 10;
 
     /**
-     * POST /api/v1/auth/login — email + password. With two-step sign-in on (and this device not trusted), nobody is
-     * signed in yet: the answer is 202 {twoFactor: true} and the code goes to POST /auth/two-factor-challenge.
+     * POST /api/v1/auth/login — email + password. With two-step sign-in on, nobody is signed in yet: the answer is
+     * 202 {twoFactor: true} and the code goes to POST /auth/two-factor-challenge (asked at EVERY sign-in, on every device).
      */
-    public function login(LoginRequest $request, TwoFactorService $twoFactor): JsonResponse
+    public function login(LoginRequest $request): JsonResponse
     {
         try {
             $user = $request->verifiedUser();
@@ -52,7 +52,7 @@ class AuthController extends Controller
 
         $request->session()->regenerate(); // prevents session fixation
 
-        if ($user->hasTwoFactor() && ! $twoFactor->isTrusted($request, $user)) {
+        if ($user->hasTwoFactor()) {
             $request->session()->put(self::PENDING, ['id' => $user->id, 'remember' => $request->boolean('remember'), 'at' => now()->timestamp]);
 
             return ApiResponse::success(['twoFactor' => true], 202);
@@ -61,7 +61,7 @@ class AuthController extends Controller
         return $this->signIn($request, $user, $request->boolean('remember'), 'Signed in');
     }
 
-    /** POST /api/v1/auth/two-factor-challenge {code | recoveryCode, trustDevice} — the second step of signing in. */
+    /** POST /api/v1/auth/two-factor-challenge {code | recoveryCode} — the second step of signing in. */
     public function twoFactorChallenge(Request $request, TwoFactorService $twoFactor): JsonResponse
     {
         $pending = $request->session()->get(self::PENDING);
@@ -92,9 +92,8 @@ class AuthController extends Controller
 
         RateLimiter::clear($key);
         $request->session()->forget(self::PENDING);
-        $response = $this->signIn($request, $user, (bool) ($pending['remember'] ?? false), $how === 'backup' ? 'Signed in with a backup code' : 'Signed in (two-step)');
 
-        return $request->boolean('trustDevice') ? $response->withCookie($twoFactor->trustCookie($user)) : $response;
+        return $this->signIn($request, $user, (bool) ($pending['remember'] ?? false), $how === 'backup' ? 'Signed in with a backup code' : 'Signed in (two-step)');
     }
 
     private function signIn(Request $request, User $user, bool $remember, string $action): JsonResponse
@@ -124,10 +123,7 @@ class AuthController extends Controller
     /** POST /api/v1/auth/two-factor/confirm {code} — turns it on; returns the backup codes (shown once). */
     public function twoFactorConfirm(Request $request, TwoFactorService $twoFactor): JsonResponse
     {
-        $out = $twoFactor->confirm($request->user(), (string) $request->input('code', ''));
-
-        // This device is the one just set up: trust it, so the advisor is not asked again right away.
-        return ApiResponse::success($out)->withCookie($twoFactor->trustCookie($request->user()->fresh()));
+        return ApiResponse::success($twoFactor->confirm($request->user(), (string) $request->input('code', '')));
     }
 
     /** POST /api/v1/auth/two-factor/recovery-codes {password} — new backup codes (the old ones stop working). */
@@ -141,7 +137,7 @@ class AuthController extends Controller
     {
         $twoFactor->disable($request->user(), (string) $request->input('password', ''));
 
-        return ApiResponse::noContent()->withCookie(cookie()->forget(TwoFactorService::TRUST_COOKIE));
+        return ApiResponse::noContent();
     }
 
     /** GET /api/v1/auth/me — the signed-in advisor, or 401. */

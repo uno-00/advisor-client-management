@@ -98,7 +98,6 @@ function TwoFactorStep({ onDone, onRestart }: { onDone: () => void; onRestart: (
   const { completeTwoFactor } = useAuth();
   const [useBackup, setUseBackup] = useState(false);
   const [value, setValue] = useState('');
-  const [trust, setTrust] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -109,7 +108,7 @@ function TwoFactorStep({ onDone, onRestart }: { onDone: () => void; onRestart: (
     if (!v) return setError(useBackup ? 'Type one of your backup codes.' : 'Type the 6-digit code from your authenticator app.');
     setBusy(true);
     try {
-      await completeTwoFactor(useBackup ? { recoveryCode: v, trustDevice: trust } : { code: v.replace(/\s/g, ''), trustDevice: trust });
+      await completeTwoFactor(useBackup ? { recoveryCode: v } : { code: v.replace(/\s/g, '') });
       onDone();
     } catch (err) {
       setBusy(false);
@@ -154,9 +153,6 @@ function TwoFactorStep({ onDone, onRestart }: { onDone: () => void; onRestart: (
           />
         )}
       </Field>
-      <label className="flex items-center gap-2 text-sm text-slate-600">
-        <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-gold-500" checked={trust} onChange={(e) => setTrust(e.target.checked)} /> Trust this device for 30 days
-      </label>
       <Button type="submit" variant="gold" size="lg" className="w-full" loading={busy}>
         Verify
       </Button>

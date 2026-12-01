@@ -33,7 +33,7 @@ async function passwordStep() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Sign-in with two-step sign-in on', () => {
-  it('asks for the app code after the password, trusts the device by default, then opens the app', async () => {
+  it('asks for the app code after the password (no "trust this device"), then opens the app', async () => {
     vi.spyOn(api.auth, 'me').mockResolvedValue(null);
     vi.spyOn(api.auth, 'login').mockResolvedValue({ twoFactor: true });
     const challenge = vi.spyOn(api.auth, 'twoFactorChallenge')
@@ -42,7 +42,7 @@ describe('Sign-in with two-step sign-in on', () => {
     const user = await passwordStep();
 
     expect(await screen.findByRole('heading', { name: 'Two-step sign-in' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Trust this device for 30 days')).toBeChecked();
+    expect(screen.queryByText(/trust this device/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(await screen.findByText('Type the 6-digit code from your authenticator app.')).toBeInTheDocument();
     expect(challenge).not.toHaveBeenCalled();
@@ -50,14 +50,13 @@ describe('Sign-in with two-step sign-in on', () => {
     await user.type(screen.getByLabelText('Code'), '111 111');
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(await screen.findByText(/That code is not right/)).toBeInTheDocument();
-    expect(challenge).toHaveBeenLastCalledWith({ code: '111111', trustDevice: true });
+    expect(challenge).toHaveBeenLastCalledWith({ code: '111111' });
 
     await user.clear(screen.getByLabelText('Code'));
     await user.type(screen.getByLabelText('Code'), '287082');
-    await user.click(screen.getByLabelText('Trust this device for 30 days'));
     await user.click(screen.getByRole('button', { name: 'Verify' }));
     expect(await screen.findByText('dashboard')).toBeInTheDocument();
-    expect(challenge).toHaveBeenLastCalledWith({ code: '287082', trustDevice: false });
+    expect(challenge).toHaveBeenLastCalledWith({ code: '287082' });
   });
 
   it('accepts a backup code instead, and goes back to the password when the code step timed out', async () => {
@@ -69,12 +68,12 @@ describe('Sign-in with two-step sign-in on', () => {
     await user.click(await screen.findByRole('button', { name: 'Use a backup code' }));
     await user.type(screen.getByLabelText('Backup code'), 'k4p9x-2m7qd');
     await user.click(screen.getByRole('button', { name: 'Verify' }));
-    expect(challenge).toHaveBeenCalledWith({ recoveryCode: 'k4p9x-2m7qd', trustDevice: true });
+    expect(challenge).toHaveBeenCalledWith({ recoveryCode: 'k4p9x-2m7qd' });
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Your sign-in timed out');
   });
 
-  it('signs straight in when two-step sign-in is off (or the device is trusted)', async () => {
+  it('signs straight in when two-step sign-in is off', async () => {
     vi.spyOn(api.auth, 'me').mockResolvedValue(null);
     vi.spyOn(api.auth, 'login').mockResolvedValue(mockUser);
     await passwordStep();

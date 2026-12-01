@@ -43,7 +43,7 @@ export interface AuthApi {
   /** The advisor, or {twoFactor: true} when two-step sign-in asks for a code next (nobody is signed in yet). */
   login(input: { email: string; password: string; remember?: boolean }): Promise<User | TwoFactorRequired>;
   /** Second step: a 6-digit code from the authenticator app, or a backup code. 409/429 `two_factor_expired`: start again. */
-  twoFactorChallenge(input: { code?: string; recoveryCode?: string; trustDevice: boolean }): Promise<User>;
+  twoFactorChallenge(input: { code?: string; recoveryCode?: string }): Promise<User>;
   twoFactorStatus(): Promise<TwoFactorStatus>;
   /** Step 1 of turning it on (needs the password): the secret for the QR code. */
   twoFactorSetup(password: string): Promise<TwoFactorSetup>;

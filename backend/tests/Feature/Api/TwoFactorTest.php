@@ -4,13 +4,12 @@ namespace Tests\Feature\Api;
 
 use App\Models\AuditLog;
 use App\Models\User;
-use App\Services\TwoFactorService;
 use App\Support\Totp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
-/** Two-step sign-in with an authenticator app, backup codes, trusted devices (30 days) and the emergency command. */
+/** Two-step sign-in with an authenticator app (asked at every sign-in), backup codes and the emergency command. */
 class TwoFactorTest extends TestCase
 {
     use RefreshDatabase;
@@ -80,7 +79,7 @@ class TwoFactorTest extends TestCase
         $this->assertNull(Totp::verify($secret, 'abc123', null, 1111111109));
     }
 
-    public function test_sign_in_asks_for_the_app_code_and_can_trust_the_device_for_30_days(): void
+    public function test_every_sign_in_asks_for_the_app_code(): void
     {
         $u = $this->advisor();
         [$secret] = $this->turnOn($u);
@@ -92,11 +91,10 @@ class TwoFactorTest extends TestCase
         $this->fromSpa()->getJson('/api/v1/auth/me')->assertUnauthorized();
 
         $this->fromSpa()->postJson('/api/v1/auth/two-factor-challenge', ['code' => '123456'])->assertUnprocessable()->assertJsonValidationErrors('code');
-        $ok = $this->fromSpa()->postJson('/api/v1/auth/two-factor-challenge', ['code' => $this->nowCode($secret), 'trustDevice' => true])
+        $ok = $this->fromSpa()->postJson('/api/v1/auth/two-factor-challenge', ['code' => $this->nowCode($secret)])
             ->assertOk()->assertJsonPath('data.email', 'danina@example.test');
         $this->assertAuthenticatedAs($u, 'web');
-        $trust = $ok->getCookie(TwoFactorService::TRUST_COOKIE)?->getValue();
-        $this->assertNotEmpty($trust);
+        $this->assertNull($ok->getCookie('advisordesk_device')); // nothing remembers the device
         $this->assertTrue(AuditLog::where('action', 'Signed in (two-step)')->exists());
 
         // The same code cannot be used again.
@@ -104,23 +102,11 @@ class TwoFactorTest extends TestCase
         $this->login()->assertStatus(202);
         $this->fromSpa()->postJson('/api/v1/auth/two-factor-challenge', ['code' => $this->nowCode($secret)])->assertUnprocessable();
 
-        // A trusted device signs in with the password only…
+        // The next sign-in on the same device asks again, with the next code.
         $this->signOut();
-        $this->withCookie(TwoFactorService::TRUST_COOKIE, $trust)->login()->assertOk()->assertJsonPath('data.email', 'danina@example.test');
-
-        // …until 30 days have passed,
-        $this->signOut();
-        $this->travel(31)->days();
-        $this->withCookie(TwoFactorService::TRUST_COOKIE, $trust)->login()->assertStatus(202);
-
-        // or the password changes (a new trust is needed everywhere).
-        $this->signOut();
-        $this->travelBack();
-        $u->forceFill(['password' => 'AnotherHorse34'])->save();
-        $this->withCookie(TwoFactorService::TRUST_COOKIE, $trust)->fromSpa()->postJson('/api/v1/auth/login', ['email' => 'danina@example.test', 'password' => 'AnotherHorse34'])->assertStatus(202);
-        // A made-up cookie is ignored.
-        $this->signOut();
-        $this->withCookie(TwoFactorService::TRUST_COOKIE, 'forged')->fromSpa()->postJson('/api/v1/auth/login', ['email' => 'danina@example.test', 'password' => 'AnotherHorse34'])->assertStatus(202);
+        $this->travel(1)->minutes();
+        $this->login()->assertStatus(202);
+        $this->fromSpa()->postJson('/api/v1/auth/two-factor-challenge', ['code' => $this->nowCode($secret)])->assertOk();
     }
 
     public function test_backup_codes_work_once_and_can_be_renewed(): void

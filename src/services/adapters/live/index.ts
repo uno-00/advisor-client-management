@@ -32,7 +32,7 @@ export const liveApi: Api = {
       }
     },
     login: ({ email, password, remember }) => post<User | TwoFactorRequired>('/auth/login', { email, password, remember: remember ?? true }),
-    twoFactorChallenge: ({ code, recoveryCode, trustDevice }) => post<User>('/auth/two-factor-challenge', recoveryCode ? { recoveryCode, trustDevice } : { code, trustDevice }),
+    twoFactorChallenge: ({ code, recoveryCode }) => post<User>('/auth/two-factor-challenge', recoveryCode ? { recoveryCode } : { code }),
     twoFactorStatus: () => get('/auth/two-factor'),
     twoFactorSetup: (password) => post('/auth/two-factor/setup', { password }),
     twoFactorConfirm: (code) => post('/auth/two-factor/confirm', { code }),

@@ -115,7 +115,7 @@ function TurnOnDialog({ onClose }: { onClose: () => void }) {
   // While the backup codes are shown, closing needs the "I saved them" tick (they are not shown again).
   const [saved, setSaved] = useState(false);
   const close = () => {
-    if (step === 'codes') toast({ kind: 'success', title: 'Two-step sign-in is on', description: 'Signing in now asks for a code from your phone (this device is trusted for 30 days).' });
+    if (step === 'codes') toast({ kind: 'success', title: 'Two-step sign-in is on', description: 'Every sign-in now asks for a code from your phone.' });
     onClose();
   };
 

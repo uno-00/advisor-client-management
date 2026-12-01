@@ -10,7 +10,7 @@ interface AuthApi {
   ready: boolean;
   /** 'two-factor': the password was right; completeTwoFactor() with the app code finishes signing in. */
   login: (input: { email: string; password: string; remember?: boolean }) => Promise<'signed-in' | 'two-factor'>;
-  completeTwoFactor: (input: { code?: string; recoveryCode?: string; trustDevice: boolean }) => Promise<void>;
+  completeTwoFactor: (input: { code?: string; recoveryCode?: string }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return 'signed-in' as const;
   }, []);
 
-  const completeTwoFactor = useCallback(async (input: { code?: string; recoveryCode?: string; trustDevice: boolean }) => {
+  const completeTwoFactor = useCallback(async (input: { code?: string; recoveryCode?: string }) => {
     setUser(await api.auth.twoFactorChallenge(input));
   }, []);
 

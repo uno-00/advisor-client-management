@@ -5,25 +5,16 @@ namespace App\Services;
 use App\Models\User;
 use App\Support\Errors;
 use App\Support\Totp;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\Cookie;
-use Throwable;
 
 /**
  * Two-step sign-in with an authenticator app. Turning it on: start() makes a secret (shown as a QR code), confirm()
  * checks the first code and returns 10 one-time backup codes (shown once; only their hashes are kept). Signing in:
- * after the password, a 6-digit code or a backup code. A device can be trusted for 30 days (an encrypted cookie
- * tied to this account, its two-step setup and its password — changing either asks again everywhere).
+ * after the password, a 6-digit code or a backup code — at every sign-in, on every device (no "trusted devices").
  */
 final class TwoFactorService
 {
-    public const TRUST_COOKIE = 'advisordesk_device';
-
-    public const TRUST_DAYS = 30;
-
     private const CODES = 10;
 
     public function __construct(private readonly AuditLogger $audit) {}
@@ -125,36 +116,6 @@ final class TwoFactorService
         }
 
         return null;
-    }
-
-    // ---------------------------------------------------------------- trusted devices
-
-    public function trustCookie(User $u): Cookie
-    {
-        $value = Crypt::encryptString(json_encode(['u' => $u->id, 'f' => $this->fingerprint($u), 'e' => now()->addDays(self::TRUST_DAYS)->timestamp]));
-
-        return cookie(self::TRUST_COOKIE, $value, self::TRUST_DAYS * 24 * 60, '/', null, config('session.secure'), true, false, 'lax');
-    }
-
-    public function isTrusted(Request $r, User $u): bool
-    {
-        $raw = $r->cookie(self::TRUST_COOKIE);
-        if (! is_string($raw) || $raw === '') {
-            return false;
-        }
-        try {
-            $d = json_decode(Crypt::decryptString($raw), true);
-        } catch (Throwable) {
-            return false;
-        }
-
-        return is_array($d) && ($d['u'] ?? null) === $u->id && hash_equals($this->fingerprint($u), (string) ($d['f'] ?? '')) && (int) ($d['e'] ?? 0) > now()->timestamp;
-    }
-
-    /** Changes when two-step is set up again or the password changes, so old trusted devices must use a code again. */
-    private function fingerprint(User $u): string
-    {
-        return substr(hash('sha256', $u->id.'|'.$u->two_factor_confirmed_at?->timestamp.'|'.$u->getAuthPassword()), 0, 32);
     }
 
     // ---------------------------------------------------------------- helpers

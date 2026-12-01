@@ -13,7 +13,7 @@ class AdvisorSetting extends Model
     /** Same defaults as the database columns. */
     protected $attributes = ['monthly_ape_target_cents' => 0, 'lapse_threshold_days' => 5];
 
-    protected $fillable = ['monthly_ape_target_cents', 'lapse_threshold_days', 'reminder_rules', 'automation_paused', 'plan_charges'];
+    protected $fillable = ['monthly_ape_target_cents', 'lapse_threshold_days', 'reminder_rules', 'automation_paused', 'plan_charges', 'imap_uidvalidity', 'imap_last_uid', 'imap_checked_at', 'imap_error'];
 
     /** Advisor-confirmed defaults (Phase 4): birthdays 7/3/0, anniversaries 7/0, premiums 30/15/7/0, reviews 7/1/0, lapse after 5 days. */
     public const DEFAULT_REMINDER_RULES = [
@@ -30,6 +30,9 @@ class AdvisorSetting extends Model
             'lapse_threshold_days' => 'integer',
             'reminder_rules' => 'array',
             'automation_paused' => 'boolean',
+            'imap_uidvalidity' => 'integer',
+            'imap_last_uid' => 'integer',
+            'imap_checked_at' => 'datetime',
             'plan_charges' => 'array',
         ];
     }

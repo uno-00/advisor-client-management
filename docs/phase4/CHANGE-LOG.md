@@ -295,3 +295,11 @@ Decision change from the advisor: the backend uses **MySQL** (XAMPP), not MongoD
 - Only drafts (pending approval), tasks and the advisor-approved scheduled sends — nothing is sent without approval (BR-SAFE-02). Every output is recorded in the new `automation_logs` table under a unique key, so re-running never repeats anything (BR-DUP-02). Additive migration also adds `advisor_settings.automation_paused`.
 - Settings → Automation: "Daily automation" card with **Pause all automation**, **Run now** and the last run's summary; the paused banner now follows the real setting. API: `GET /settings/automation/status`, `POST /settings/automation/run`, `POST /settings/automation/pause`.
 - Previewed on a copy of the real data (1 draft, 5 tasks; a second run created nothing). Backend 104 tests, frontend 351 tests passing; build OK.
+
+## 2026-12-01 — Email conversations (client replies + answering from AdvisorDesk)
+- Outgoing emails get their own Message-ID (stored with a thread key). Every 5 minutes (in-process job, works on Hostinger) the advisor's Gmail is read **read-only** (EXAMINE + BODY.PEEK over a TLS socket — no PHP imap extension): only messages that arrived after the first check are looked at, and only **replies to emails sent from AdvisorDesk** (matched by In-Reply-To/References) are kept. Personal mail, own mail, bounces and out-of-office replies are never stored. Nothing in Gmail changes.
+- Replies are stored as text (quoted earlier message separated; HTML turned into text; attachment names only) in `email_replies` (additive migration; also `email_messages.message_id/in_reply_to/references/thread_key` and `advisor_settings.imap_*`).
+- Email Center → **Replies** tab (unread dots, Check now, mailbox status); client profile → **Emails** tab (conversations as a chat, newest first; opening marks replies read in AdvisorDesk); banner, sidebar badge and bell notification for new replies.
+- **Reply** from AdvisorDesk in the same thread (In-Reply-To/References): Send now (the advisor's own Send is the approval, with a confirmation) or Save as draft / schedule.
+- Scheduled jobs now run in-process (Schedule::call) because Hostinger disables proc_open; backups fall back to a PHP-made SQL dump there.
+- Backend 111 tests, frontend 355 tests passing; checked read-only against the real Gmail mailbox.

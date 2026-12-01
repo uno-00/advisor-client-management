@@ -17,6 +17,7 @@ class EmailMessage extends Model
     protected $fillable = [
         'client_id', 'template_id', 'related_installment_id', 'to_email', 'subject', 'body', 'kind', 'source', 'status',
         'related_key', 'scheduled_for', 'approved_at', 'approved_by', 'sent_at', 'rejected_reason',
+        'message_id', 'in_reply_to', 'references', 'thread_key',
     ];
 
     protected function casts(): array

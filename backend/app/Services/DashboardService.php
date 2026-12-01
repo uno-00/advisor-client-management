@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Mail\AdvisorEmail;
 use App\Models\Client;
+use App\Models\EmailReply;
 use App\Models\Installment;
 use App\Models\Opportunity;
 use App\Models\Policy;
@@ -261,6 +262,7 @@ final class DashboardService
             'tasksDue' => $this->tasksDueCount(),
             // false while no email service is set up (MAIL_MAILER=log): "Send" then only records the email.
             'emailDelivery' => AdvisorEmail::deliveryConfigured(),
+            'unreadReplies' => EmailReply::ownedBy($this->d->user)->whereNull('read_at')->count(),
         ];
     }
 

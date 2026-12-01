@@ -7,7 +7,7 @@ import type { Appointment, ClientDocument, PolicyDocument, PolicyStatus, ClientN
 import type { ClientDetail, ClientInput, ClientListParams, ClientRow, DependentInput, DocumentInput, Paginated } from '@/types/clients';
 import type { OwnerOption, PolicyDetail, PolicyDocumentInput, PolicyInput, PolicyListParams, PolicyRow, StatusChangeInput, ImportReportInput, ImportReportResult } from '@/types/policies';
 import type {
-  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
+  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, ConversationThread, MailboxStatus, RepliesResult, ReplyInput, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
   DraftListParams, DraftRow, EmailTemplate, FollowUpInput, ImportJob, ImportPreview, ImportRowInput, LapseFollowUp, LapseListParams, LapseRow, NewBusinessInput, NewBusinessRow,
   NewBusinessStage, OpportunityInput, OpportunityRow, PaymentListParams, PaymentRow, PaymentSummary, RecordPaymentInput, ReportData, ReviewRow, ReviewStatus, TaskListParams, TemplateInput,
 } from '@/types/modules';
@@ -33,6 +33,8 @@ export interface SystemStatus {
   tasksDue: number;
   /** True when an email service is set up, so approved emails are really delivered (live backend only). */
   emailDelivery?: boolean;
+  /** Clients' replies (to emails sent from AdvisorDesk) not opened yet. */
+  unreadReplies?: number;
 }
 
 export interface AuthApi {
@@ -290,6 +292,16 @@ export interface EmailApi {
    * the draft starts as `pending_approval` (BR-SAFE-02, BR-EML-01).
    */
   prepareReminderDraft(installmentId: string): Promise<EmailDraft>;
+  /** Clients' replies to emails sent from AdvisorDesk (newest first), the unread count and the mailbox check status. */
+  replies(params?: { status?: 'all' | 'unread'; q?: string }): Promise<RepliesResult>;
+  markReplyRead(id: string): Promise<void>;
+  /** Answer a client's reply in the same thread: send now, or save as a draft for approval. */
+  answerReply(id: string, input: ReplyInput): Promise<{ id: string; status: string }>;
+  /** Look for new replies now (it also happens every 5 minutes). */
+  checkReplies(): Promise<{ saved: number; error?: string | null; mailbox: MailboxStatus }>;
+  /** A client's emails and replies, grouped by conversation (newest first). */
+  conversations(clientId: string): Promise<ConversationThread[]>;
+  markConversationsRead(clientId: string): Promise<void>;
 }
 
 export interface Api {

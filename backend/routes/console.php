@@ -4,6 +4,7 @@ use App\Models\User;
 use App\Services\AutomationService;
 use App\Services\DatabaseBackup;
 use App\Services\FundPriceService;
+use App\Services\ReplyService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -46,6 +47,19 @@ Artisan::command('emails:send-scheduled', function () {
         }
     }
 })->purpose('Send approved emails whose scheduled date and time has come');
+
+// Clients' replies to emails sent from AdvisorDesk, read from the mailbox (read-only).
+Artisan::command('emails:fetch-replies', function () {
+    foreach (ReplyService::fetchForAll() as $advisor => $r) {
+        if ($r['started']) {
+            $this->line("{$advisor}: started watching the inbox (older mail is not read).");
+        } elseif ($r['error']) {
+            $this->warn("{$advisor}: {$r['error']}");
+        } elseif ($r['looked']) {
+            $this->line("{$advisor}: {$r['looked']} new messages looked at, {$r['saved']} replies saved.");
+        }
+    }
+})->purpose('Read new client replies (to emails sent from AdvisorDesk) from the mailbox');
 
 // ---- Full backups (database + stored files) in backend/storage/app/private/backups ----
 
@@ -138,6 +152,9 @@ $job = function (string $command): Closure {
 
 // Approved emails go out at the date and time chosen (checked every minute).
 Schedule::call($job('emails:send-scheduled'))->name('emails:send-scheduled')->everyMinute()->withoutOverlapping(5);
+
+// Clients' replies: every 5 minutes.
+Schedule::call($job('emails:fetch-replies'))->name('emails:fetch-replies')->everyFiveMinutes()->withoutOverlapping(10);
 
 // Automation every hour 06:00–21:00 Manila: the first run of the day does the work; later runs only catch up.
 Schedule::call($job('automation:run'))->name('automation:run')->timezone('Asia/Manila')->hourly()->between('6:00', '21:00')->withoutOverlapping(30);

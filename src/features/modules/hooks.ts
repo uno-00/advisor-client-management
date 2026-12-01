@@ -1,4 +1,4 @@
-import type { PlanCharge } from '@/types/modules';
+import type { PlanCharge, ReplyInput } from '@/types/modules';
 // Query + mutation hooks for the modules after Policies. Every write refreshes all CRM data (see invalidateCrmData),
 // so badges, dashboard KPIs, client profiles and reports stay consistent with what was just changed.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -107,6 +107,13 @@ export const useApproveDraft = () => useCrmMutation(({ id, scheduledFor }: { id:
 export const useRejectDraft = () => useCrmMutation(({ id, reason }: { id: string; reason?: string }) => api.email.reject(id, reason));
 export const useCancelDraft = () => useCrmMutation((id: string) => api.email.cancel(id));
 export const useSendDraft = () => useCrmMutation((id: string) => api.email.send(id));
+// Clients' replies (conversations started in AdvisorDesk). Refreshed every minute while open.
+export const useReplies = (p: { status?: 'all' | 'unread'; q?: string } = {}) => useQuery({ queryKey: ['email', 'replies', p], queryFn: () => api.email.replies(p), refetchInterval: 60_000, placeholderData: keepPreviousData });
+export const useMarkReplyRead = () => useCrmMutation((id: string) => api.email.markReplyRead(id));
+export const useAnswerReply = () => useCrmMutation(({ id, input }: { id: string; input: ReplyInput }) => api.email.answerReply(id, input));
+export const useCheckReplies = () => useCrmMutation(() => api.email.checkReplies());
+export const useConversations = (clientId: string | undefined) => useQuery({ queryKey: ['email', 'conversations', clientId], queryFn: () => api.email.conversations(clientId!), enabled: !!clientId, refetchInterval: 60_000 });
+export const useMarkConversationsRead = () => useCrmMutation((clientId: string) => api.email.markConversationsRead(clientId));
 export const useSaveTemplate = () => useCrmMutation((input: TemplateInput) => api.email.saveTemplate(input));
 export const useRemoveTemplate = () => useCrmMutation((id: string) => api.email.removeTemplate(id));
 

@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\AuditLogger;
 use App\Services\CelebrationService;
+use App\Services\ClientService;
 use App\Services\EmailService;
 use App\Services\LapseService;
+use App\Services\ReplyService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,6 +20,59 @@ class EngagementController extends Controller
     private function email(Request $r): EmailService
     {
         return new EmailService($r->user(), app(AuditLogger::class));
+    }
+
+    // ---- Replies (clients answering emails sent from AdvisorDesk)
+
+    private function replies(Request $r): ReplyService
+    {
+        return new ReplyService($r->user());
+    }
+
+    public function listReplies(Request $r): JsonResponse
+    {
+        $s = $this->replies($r);
+
+        return ApiResponse::success($s->list($r->query()), 200, ['mailbox' => ReplyService::lastCheck($r->user()), 'unread' => $s->unreadCount()]);
+    }
+
+    public function readReply(Request $r, string $id): Response
+    {
+        $s = $this->replies($r);
+        $s->markRead($s->find($id));
+
+        return ApiResponse::noContent();
+    }
+
+    public function answerReply(Request $r, string $id): JsonResponse
+    {
+        $s = $this->replies($r);
+        $d = $s->reply($s->find($id), $r->all(), $this->email($r));
+
+        return ApiResponse::created(['id' => (string) $d->id, 'status' => $d->status]);
+    }
+
+    /** "Check now": looks for new replies right away (the scheduled check runs every 5 minutes). */
+    public function checkReplies(Request $r): JsonResponse
+    {
+        $res = $this->replies($r)->fetch();
+
+        return ApiResponse::success($res + ['mailbox' => ReplyService::lastCheck($r->user()->fresh())]);
+    }
+
+    public function conversations(Request $r, string $id): JsonResponse
+    {
+        $client = (new ClientService($r->user()))->find($id);
+
+        return ApiResponse::success($this->replies($r)->conversations($client));
+    }
+
+    public function readConversations(Request $r, string $id): Response
+    {
+        $client = (new ClientService($r->user()))->find($id);
+        $this->replies($r)->markClientRead($client);
+
+        return ApiResponse::noContent();
     }
 
     // ---- Email Center

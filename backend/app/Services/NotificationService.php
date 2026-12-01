@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Client;
+use App\Models\EmailReply;
 use App\Support\Manila;
 use App\Support\Premiums;
 use Illuminate\Support\Carbon;
@@ -47,6 +48,12 @@ final class NotificationService
         $unverified = $this->d->installments->filter(fn ($i) => $i->payments->contains(fn ($p) => ! $p->verified_at))->count();
         if ($unverified) {
             $out[] = ['key' => "verify:{$unverified}", 'kind' => 'payment', 'title' => "{$unverified} ".($unverified === 1 ? 'payment needs' : 'payments need').' verification', 'description' => 'Check receipts and confirm the payments.', 'href' => '/payments'];
+        }
+
+        // New replies from clients (to emails sent from AdvisorDesk), newest five.
+        foreach (EmailReply::ownedBy($this->d->user)->with('client')->whereNull('read_at')->orderByDesc('received_at')->limit(5)->get() as $r) {
+            $who = $r->client ? ClientService::fullName($r->client) : $r->from_email;
+            $out[] = ['key' => "reply:{$r->id}", 'kind' => 'system', 'title' => "New reply from {$who}", 'description' => $r->subject ?: '(no subject)', 'href' => $r->client_id ? "/clients/{$r->client_id}?tab=emails" : '/email?tab=replies'];
         }
 
         return $out;

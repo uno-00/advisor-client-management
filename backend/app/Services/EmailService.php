@@ -349,8 +349,21 @@ final class EmailService
         }
         // Delivered through the configured mail service. If it fails, the email stays approved (nothing is
         // marked as sent) so it can be sent again once the problem is fixed.
+        // Our own Message-ID (saved before sending) lets a client's reply be matched to this email; the first email
+        // of a conversation names the thread.
+        if (! $d->message_id) {
+            $host = parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'advisordesk.local';
+            $d->message_id = 'advisordesk.'.$d->id.'.'.bin2hex(random_bytes(6)).'@'.$host;
+        }
+        $d->thread_key ??= $d->message_id;
+        $d->save();
         try {
-            Mail::to($d->to_email)->send(new AdvisorEmail($this->user, $d->subject, (string) $d->body));
+            Mail::to($d->to_email)->send(new AdvisorEmail(
+                $this->user, $d->subject, (string) $d->body,
+                messageId: $d->message_id,
+                inReplyTo: $d->in_reply_to,
+                references: $d->references ? explode(' ', $d->references) : [],
+            ));
         } catch (\Throwable $e) {
             report($e);
             throw new BusinessRuleException('BR-EML-02', 'The email could not be sent. Check the email settings and your internet connection, then try again.', 502, null, 'email_failed');

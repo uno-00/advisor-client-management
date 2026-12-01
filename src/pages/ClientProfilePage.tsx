@@ -15,18 +15,22 @@ import { useToast } from '@/context/ToastContext';
 import { useUi } from '@/context/UiContext';
 import { ClientFormDrawer } from '@/features/clients/components/ClientFormDrawer';
 import { DependentsPanel, DocumentsPanel, NotesPanel, OverviewPanel, PoliciesPanel, TimelinePanel } from '@/features/clients/components/ProfilePanels';
+import { EmailsPanel } from '@/features/clients/components/EmailsPanel';
+import { useConversations } from '@/features/modules/hooks';
 import { useArchiveClient, useClient, useConvertClient, useDeleteClient, useRestoreClient } from '@/features/clients/hooks';
 import { STATUS_LABEL, STATUS_TONE } from '@/features/clients/constants';
 import { isApiError, userMessage } from '@/services';
 import { formatPeso } from '@/lib/money';
 import { formatDate } from '@/lib/utils';
 
-type TabKey = 'overview' | 'policies' | 'documents' | 'dependents' | 'notes' | 'activity';
+type TabKey = 'overview' | 'policies' | 'documents' | 'dependents' | 'notes' | 'emails' | 'activity';
 
 export default function ClientProfilePage() {
   const { id } = useParams();
   const [params, setParams] = useSearchParams();
   const { data: client, isPending, isError, error, refetch } = useClient(id);
+  const { data: conversations } = useConversations(id);
+  const unreadEmails = (conversations ?? []).reduce((n, t) => n + t.unread, 0);
   const { openQuickAdd } = useUi();
   const toast = useToast();
   const archive = useArchiveClient();
@@ -69,6 +73,7 @@ export default function ClientProfilePage() {
     { key: 'documents', label: 'Documents', count: client.documents.length },
     { key: 'dependents', label: 'Dependents', count: client.dependents.length },
     { key: 'notes', label: 'Notes', count: client.notes.length },
+    { key: 'emails', label: 'Emails', count: unreadEmails || undefined },
     { key: 'activity', label: 'Activity' },
   ];
 
@@ -182,6 +187,7 @@ export default function ClientProfilePage() {
         {tab === 'documents' && <DocumentsPanel client={client} />}
         {tab === 'dependents' && <DependentsPanel client={client} />}
         {tab === 'notes' && <NotesPanel client={client} />}
+        {tab === 'emails' && <EmailsPanel client={client} />}
         {tab === 'activity' && <TimelinePanel client={client} />}
       </div>
 

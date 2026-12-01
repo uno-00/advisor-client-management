@@ -186,4 +186,21 @@ export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
       if (!s.templates.some((t) => t.id === id)) throw notFound('Template');
       s.templates = s.templates.filter((t) => t.id !== id);
     }, 200),
+
+  // Demo mode: no mailbox is read, so there are no replies; a client's emails still show as conversations.
+  replies: () => simulate(() => ({ rows: [], unread: 0, mailbox: { configured: false } }), 200),
+  markReplyRead: () => simulate(() => undefined, 100),
+  answerReply: () => simulate<{ id: string; status: string }>(() => { throw rule('BR-EML-03', 'Demo mode: there are no client replies to answer.'); }, 200),
+  checkReplies: () => simulate(() => ({ saved: 0, error: null, mailbox: { configured: false } }), 300),
+  conversations: (clientId: string) =>
+    simulate(() => {
+      const mine = getState().drafts.filter((d) => d.clientId === clientId && d.status !== 'cancelled' && d.status !== 'rejected');
+      return mine
+        .map((d) => {
+          const at = d.sentAt ?? d.scheduledFor ?? d.createdAt;
+          return { key: `email:${d.id}`, subject: d.subject, lastAt: at, unread: 0, items: [{ id: `out-${d.id}`, direction: 'out' as const, emailId: d.id, subject: d.subject, body: d.body ?? '', at, status: d.status, scheduledFor: d.scheduledFor }] };
+        })
+        .sort((a, b) => b.lastAt.localeCompare(a.lastAt));
+    }, 200),
+  markConversationsRead: () => simulate(() => undefined, 100),
 };

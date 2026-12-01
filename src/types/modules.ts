@@ -441,3 +441,76 @@ export interface ClientUpdateInput {
   image?: UpdateImage;
   recipientIds: string[];
 }
+
+// ---- Email conversations (clients' replies to emails sent from AdvisorDesk) ----
+
+/** A client's reply, read from the advisor's mailbox (read-only). */
+export interface EmailReplyRow {
+  id: string;
+  clientId?: string;
+  clientName?: string;
+  fromEmail: string;
+  fromName?: string;
+  subject: string;
+  /** What the client wrote (the quoted earlier email removed). */
+  body: string;
+  /** The whole message, with the quoted part, when it had one. */
+  fullBody?: string;
+  /** Attachment names only; files are not downloaded. */
+  attachments?: string[];
+  receivedAt: string;
+  read: boolean;
+  emailId?: string;
+  threadKey?: string;
+}
+
+export interface MailboxStatus {
+  /** An email account is set up for sending and reading replies. */
+  configured: boolean;
+  checkedAt?: string;
+  error?: string;
+  /** Watching has started (only mail arriving after that is read). */
+  started?: boolean;
+}
+
+export interface RepliesResult {
+  rows: EmailReplyRow[];
+  unread: number;
+  mailbox: MailboxStatus;
+}
+
+export interface ConversationItem {
+  id: string;
+  direction: 'out' | 'in';
+  subject: string;
+  body: string;
+  fullBody?: string;
+  at: string;
+  /** Outgoing: the email's status. */
+  status?: 'pending_approval' | 'approved' | 'sent' | 'rejected' | 'cancelled';
+  scheduledFor?: string;
+  emailId?: string;
+  /** Incoming. */
+  replyId?: string;
+  read?: boolean;
+  fromName?: string;
+  attachments?: string[];
+}
+
+export interface ConversationThread {
+  key: string;
+  subject: string;
+  lastAt: string;
+  unread: number;
+  /** The client's latest reply in this thread — what "Reply" answers. */
+  replyToId?: string;
+  items: ConversationItem[];
+}
+
+export interface ReplyInput {
+  body: string;
+  subject?: string;
+  /** send: write and send now (your own Send is the approval). draft: save for approval. */
+  mode: 'send' | 'draft';
+  scheduledFor?: string;
+}

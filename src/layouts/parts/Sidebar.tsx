@@ -32,7 +32,7 @@ export function BrandMark({ compact }: { compact?: boolean }) {
 
 export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }: SidebarProps) {
   const { data: system } = useSystemStatus();
-  const badges = { lapses: system?.anticipatedLapses ?? 0, tasks: system?.tasksDue ?? 0, approvals: system?.pendingApprovals ?? 0 };
+  const badges = { lapses: system?.anticipatedLapses ?? 0, tasks: system?.tasksDue ?? 0, approvals: (system?.pendingApprovals ?? 0) + (system?.unreadReplies ?? 0) };
 
   const content = (isMobile: boolean) => {
     const compact = collapsed && !isMobile;

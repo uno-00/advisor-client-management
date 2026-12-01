@@ -17,8 +17,9 @@ interface UiApi {
   mobileNavOpen: boolean;
   openMobileNav: () => void;
   closeMobileNav: () => void;
-  quickAdd: { open: boolean; kind: QuickAddKind };
-  openQuickAdd: (kind?: QuickAddKind) => void;
+  quickAdd: { open: boolean; kind: QuickAddKind; date?: string };
+  /** date (yyyy-mm-dd): starts a new task or appointment on that day. */
+  openQuickAdd: (kind?: QuickAddKind, opts?: { date?: string }) => void;
   closeQuickAdd: () => void;
 }
 
@@ -28,7 +29,7 @@ const UiContext = createContext<UiApi | null>(null);
 export function UiProvider({ children }: { children: ReactNode }) {
   const [sidebarCollapsed, setCollapsed] = useState(readCollapsed);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [quickAdd, setQuickAdd] = useState<{ open: boolean; kind: QuickAddKind }>({ open: false, kind: 'client' });
+  const [quickAdd, setQuickAdd] = useState<{ open: boolean; kind: QuickAddKind; date?: string }>({ open: false, kind: 'client' });
 
   const toggleSidebar = useCallback(() => {
     setCollapsed((c) => {
@@ -49,7 +50,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
       openMobileNav: () => setMobileNavOpen(true),
       closeMobileNav: () => setMobileNavOpen(false),
       quickAdd,
-      openQuickAdd: (kind = 'client') => setQuickAdd({ open: true, kind }),
+      openQuickAdd: (kind = 'client', opts) => setQuickAdd({ open: true, kind, date: opts?.date }),
       closeQuickAdd: () => setQuickAdd((q) => ({ ...q, open: false })),
     }),
     [sidebarCollapsed, toggleSidebar, mobileNavOpen, quickAdd],

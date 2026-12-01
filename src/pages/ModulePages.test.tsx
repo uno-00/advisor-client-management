@@ -6,10 +6,11 @@ import { Providers } from '@/app/providers';
 import { appRoutes } from '@/app/router';
 import { allNavItems } from '@/config/navigation';
 import { UiProvider } from '@/context/UiContext';
-import { dayOffset, setClock } from '@/lib/manila';
+import { addDays, dayOffset, setClock, todayManila } from '@/lib/manila';
 import { api } from '@/services';
 import { getState, resetStore } from '@/services/adapters/mock/store';
 import AfterSalesPage from './AfterSalesPage';
+import CalendarPage from './CalendarPage';
 import CelebrationsPage from './CelebrationsPage';
 import EmailCenterPage from './EmailCenterPage';
 import LapsesPage from './LapsesPage';
@@ -211,14 +212,50 @@ describe('Pipeline page', () => {
 });
 
 describe('Tasks page', () => {
-  it('completes a task from the list and switches to the calendar', async () => {
+  it('completes a task from the list, and links to the Calendar page', async () => {
     renderAt('/tasks?tab=overdue', <TasksPage />);
     const list = await screen.findByRole('list', { name: 'Tasks' }, SLOW);
     const box = within(list).getAllByRole('checkbox')[0];
     await userEvent.click(box);
     expect(await screen.findByText('Task completed', {}, SLOW)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /calendar/i }));
-    expect(await screen.findByRole('grid', { name: 'Task calendar' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /calendar/i })).toHaveAttribute('href', '/calendar');
+  });
+});
+
+describe('Calendar page', () => {
+  it('shows the month with everything dated, the chosen day, and filters by kind', async () => {
+    const today = todayManila();
+    const events = await api.calendar.events({ from: today.slice(0, 8) + '01', to: addDays(today.slice(0, 8) + '01', 41) });
+    const bday = events.find((e) => e.kind === 'birthday')!;
+    renderAt(`/calendar?day=${bday.date}&month=${bday.date.slice(0, 7)}`, <CalendarPage />);
+
+    expect(await screen.findByRole('grid', { name: /^Calendar, / }, SLOW)).toBeInTheDocument();
+    let dayList = await screen.findByRole('list', { name: /^Items on / }, SLOW);
+    expect(within(dayList).getByText(bday.title)).toBeInTheDocument();
+    expect(within(dayList).getByText(bday.title).closest('a')).toHaveAttribute('href', bday.href);
+
+    // Hiding birthdays removes them; showing them again brings them back.
+    await userEvent.click(screen.getByRole('button', { name: /Birthdays/ }));
+    expect(screen.getByRole('button', { name: /Birthdays/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText(bday.title)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Birthdays/ }));
+    dayList = await screen.findByRole('list', { name: /^Items on / });
+    expect(within(dayList).getByText(bday.title)).toBeInTheDocument();
+  });
+
+  it('moves between months and back to today', async () => {
+    renderAt('/calendar', <CalendarPage />);
+    const title = (await screen.findByRole('grid', { name: /^Calendar, / }, SLOW)).getAttribute('aria-label')!;
+    await userEvent.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(screen.getByRole('grid', { name: /^Calendar, / }).getAttribute('aria-label')).not.toBe(title);
+    await userEvent.click(screen.getByRole('button', { name: 'Today' }));
+    expect(screen.getByRole('grid', { name: /^Calendar, / }).getAttribute('aria-label')).toBe(title);
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
+  });
+
+  it('checks the date range like the server', async () => {
+    await expect(api.calendar.events({ from: '2026-01-01', to: '2026-12-31' })).rejects.toMatchObject({ status: 422 });
+    await expect(api.calendar.events({ from: '2026-06-30', to: '2026-06-01' })).rejects.toMatchObject({ status: 422 });
   });
 });
 

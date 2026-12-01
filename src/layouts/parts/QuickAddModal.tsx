@@ -34,10 +34,12 @@ const FORM_ID = 'quick-add-form';
 interface Props {
   open: boolean;
   initialKind?: QuickAddKind;
+  /** Starts a new task or appointment on this day (yyyy-mm-dd). */
+  initialDate?: string;
   onClose: () => void;
 }
 
-export function QuickAddModal({ open, initialKind = 'client', onClose }: Props) {
+export function QuickAddModal({ open, initialKind = 'client', initialDate, onClose }: Props) {
   const [kind, setKind] = useState<QuickAddKind>(initialKind);
   const [submitting, setSubmitting] = useState(false);
 
@@ -76,8 +78,8 @@ export function QuickAddModal({ open, initialKind = 'client', onClose }: Props) 
         ))}
       </div>
       {kind === 'client' && <ClientForm onDone={onClose} setSubmitting={setSubmitting} />}
-      {kind === 'task' && <TaskForm onDone={onClose} setSubmitting={setSubmitting} />}
-      {kind === 'event' && <EventForm onDone={onClose} setSubmitting={setSubmitting} />}
+      {kind === 'task' && <TaskForm key={initialDate} date={initialDate} onDone={onClose} setSubmitting={setSubmitting} />}
+      {kind === 'event' && <EventForm key={initialDate} date={initialDate} onDone={onClose} setSubmitting={setSubmitting} />}
     </Modal>
   );
 }
@@ -85,6 +87,8 @@ export function QuickAddModal({ open, initialKind = 'client', onClose }: Props) 
 interface FormProps {
   onDone: () => void;
   setSubmitting: (b: boolean) => void;
+  /** Preset date (yyyy-mm-dd). */
+  date?: string;
 }
 
 function FormAlert({ message }: { message: string | null }) {
@@ -150,7 +154,7 @@ function ClientForm({ onDone, setSubmitting }: FormProps) {
   );
 }
 
-function TaskForm({ onDone, setSubmitting }: FormProps) {
+function TaskForm({ onDone, setSubmitting, date }: FormProps) {
   const create = useCreateTask();
   const toast = useToast();
   const [formError, setFormError] = useState<string | null>(null);
@@ -161,7 +165,7 @@ function TaskForm({ onDone, setSubmitting }: FormProps) {
     formState: { errors },
   } = useForm<QuickTaskValues>({
     resolver: zodResolver(quickTaskSchema),
-    defaultValues: { title: '', clientName: '', dueDate: dayOffset(0), dueTime: '', priority: 'Medium', category: 'Follow-up' },
+    defaultValues: { title: '', clientName: '', dueDate: date ?? dayOffset(0), dueTime: '', priority: 'Medium', category: 'Follow-up' },
   });
 
   const onSubmit = async (v: QuickTaskValues) => {
@@ -215,7 +219,7 @@ function TaskForm({ onDone, setSubmitting }: FormProps) {
   );
 }
 
-function EventForm({ onDone, setSubmitting }: FormProps) {
+function EventForm({ onDone, setSubmitting, date }: FormProps) {
   const create = useCreateAppointment();
   const toast = useToast();
   const [formError, setFormError] = useState<string | null>(null);
@@ -226,7 +230,7 @@ function EventForm({ onDone, setSubmitting }: FormProps) {
     formState: { errors },
   } = useForm<QuickEventValues>({
     resolver: zodResolver(quickEventSchema),
-    defaultValues: { type: 'Meeting', clientName: '', title: '', date: dayOffset(1), detail: '' },
+    defaultValues: { type: 'Meeting', clientName: '', title: '', date: date ?? dayOffset(1), detail: '' },
   });
 
   const onSubmit = async (v: QuickEventValues) => {

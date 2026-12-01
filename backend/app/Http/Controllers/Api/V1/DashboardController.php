@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Services\AdvisorData;
+use App\Services\CalendarService;
 use App\Services\DashboardService;
 use App\Services\NotificationService;
 use App\Support\ApiResponse;
@@ -42,6 +43,12 @@ class DashboardController extends Controller
     public function status(Request $r): JsonResponse
     {
         return ApiResponse::success($this->dash($r)->systemStatus());
+    }
+
+    /** GET /calendar?from=Y-m-d&to=Y-m-d — everything with a date in that range (Calendar page). */
+    public function calendar(Request $r): JsonResponse
+    {
+        return ApiResponse::success((new CalendarService($r->user()))->events((string) $r->query('from', ''), (string) $r->query('to', '')));
     }
 
     public function search(Request $r): JsonResponse

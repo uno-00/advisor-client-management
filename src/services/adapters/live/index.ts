@@ -46,6 +46,7 @@ export const liveApi: Api = {
   },
 
   search: { search: (query) => get('/search', { q: query }) },
+  calendar: { events: ({ from, to }) => get('/calendar', { from, to }) },
   system: { status: () => get('/system/status') },
 
   dashboard: {

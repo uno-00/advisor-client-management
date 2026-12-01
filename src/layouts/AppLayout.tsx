@@ -60,7 +60,7 @@ export function AppLayout() {
         </footer>
       </div>
 
-      <QuickAddModal open={ui.quickAdd.open} initialKind={ui.quickAdd.kind} onClose={ui.closeQuickAdd} />
+      <QuickAddModal open={ui.quickAdd.open} initialKind={ui.quickAdd.kind} initialDate={ui.quickAdd.date} onClose={ui.closeQuickAdd} />
 
       <Modal
         open={logoutOpen}

@@ -17,6 +17,7 @@ import { mockReports } from './reports';
 import { mockClientUpdates } from './clientUpdates';
 import { mockSettings } from './settings';
 import { mockTwoFactor } from './twoFactor';
+import { mockCalendar } from './calendar';
 import { anticipatedLapseCount, clientIndex, computeCharts, computePanels, computeSummary, fullName, policyIndex, tasksDueCount } from './selectors';
 import { getState, pendingApprovalCount, pushActivity } from './store';
 
@@ -63,6 +64,8 @@ export const mockApi: Api = {
       }, 250),
 
   },
+
+  calendar: mockCalendar,
 
   search: {
     // Searches the live mock data, so newly added clients/tasks are findable immediately.

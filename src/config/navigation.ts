@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  CalendarDays,
   LineChart,
   Briefcase,
   Megaphone,
@@ -68,6 +69,7 @@ export const navSections: NavSection[] = [
   {
     title: 'Workspace',
     items: [
+      { label: 'Calendar', path: '/calendar', icon: CalendarDays, description: 'Appointments, tasks, premiums, birthdays, anniversaries and follow-ups by day.' },
       { label: 'Tasks', path: '/tasks', icon: ListChecks, description: 'Your to-dos, follow-ups and reminders.', badgeKey: 'tasks' },
       { label: 'Messages', path: '/messages', icon: MessagesSquare, description: 'Conversations with clients: their replies and emails.', badgeKey: 'messages' },
       { label: 'Email Center', path: '/email', icon: Mail, description: 'Approvals, templates, campaigns and automated greetings.', badgeKey: 'approvals' },

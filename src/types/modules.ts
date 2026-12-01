@@ -539,3 +539,25 @@ export interface MessagesResult {
 export interface MessageThread extends ConversationThread {
   client: { id?: string; name: string; firstName?: string; email?: string };
 }
+
+// ---- Calendar (everything with a date) ----
+
+export type CalendarKind = 'appointment' | 'task' | 'premium' | 'birthday' | 'anniversary' | 'review' | 'delivery' | 'after_sales';
+
+export interface CalendarEvent {
+  id: string;
+  kind: CalendarKind;
+  /** yyyy-mm-dd (Philippine time) */
+  date: string;
+  /** HH:mm, when it has one */
+  time?: string;
+  title: string;
+  detail?: string;
+  clientName?: string;
+  /** Where to open it */
+  href: string;
+  /** A completed task */
+  done?: boolean;
+  /** Past its date and still not done or paid */
+  overdue?: boolean;
+}

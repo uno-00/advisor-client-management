@@ -7,7 +7,7 @@ import type { Appointment, ClientDocument, DocumentCategory, PolicyDocument, Pol
 import type { ClientDetail, ClientInput, ClientListParams, ClientRow, DependentInput, DocumentInput, Paginated } from '@/types/clients';
 import type { OwnerOption, PolicyDetail, PolicyDocumentInput, PolicyInput, PolicyListParams, PolicyRow, StatusChangeInput, ImportReportInput, ImportReportResult } from '@/types/policies';
 import type {
-  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, ConversationThread, MailboxStatus, MessagesResult, MessageThread, RepliesResult, ReplyInput, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
+  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, CalendarEvent, ConversationThread, MailboxStatus, MessagesResult, MessageThread, RepliesResult, ReplyInput, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
   DraftListParams, DraftRow, EmailTemplate, FollowUpInput, ImportJob, ImportPreview, ImportRowInput, LapseFollowUp, LapseListParams, LapseRow, NewBusinessInput, NewBusinessRow,
   NewBusinessStage, OpportunityInput, OpportunityRow, PaymentListParams, PaymentRow, PaymentSummary, RecordPaymentInput, ReportData, ReviewRow, ReviewStatus, TaskListParams, TemplateInput,
 } from '@/types/modules';
@@ -319,9 +319,15 @@ export interface EmailApi {
   saveAttachment(replyId: string, index: number, category: DocumentCategory): Promise<ClientDocument>;
 }
 
+export interface CalendarApi {
+  /** Everything with a date from `from` to `to` (yyyy-mm-dd, inclusive; at most 62 days), by date then time. */
+  events(range: { from: string; to: string }): Promise<CalendarEvent[]>;
+}
+
 export interface Api {
   auth: AuthApi;
   search: SearchApi;
+  calendar: CalendarApi;
   system: SystemApi;
   dashboard: DashboardApi;
   tasks: TasksApi;

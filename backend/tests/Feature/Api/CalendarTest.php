@@ -1,0 +1,107 @@
+<?php
+
+namespace Tests\Feature\Api;
+
+use App\Models\AfterSale;
+use App\Models\Appointment;
+use App\Models\Policy;
+use App\Models\PolicyDelivery;
+use App\Models\PolicyReview;
+use App\Models\Task;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Tests\TestCase;
+
+/** GET /api/v1/calendar — everything with a date, for the Calendar page. */
+class CalendarTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function make(string $class, array $attrs)
+    {
+        $m = new $class;
+        $m->forceFill($attrs)->save();
+
+        return $m;
+    }
+
+    public function test_the_calendar_shows_every_dated_thing_in_the_range(): void
+    {
+        $this->travelTo(Carbon::parse('2026-06-15 10:00', 'Asia/Manila'));
+        $this->actingAs($u = User::factory()->create());
+        $rosa = $u->clients()->create(['first_name' => 'Rosa', 'last_name' => 'Lim', 'status' => 'active', 'birth_date' => '1990-06-20', 'client_since' => '2021-01-01']);
+        $u->clients()->create(['first_name' => 'Old', 'last_name' => 'Client', 'status' => 'inactive', 'birth_date' => '1980-06-21']); // inactive: no greeting
+        $policyId = $this->postJson('/api/v1/policies', [
+            'ownerId' => (string) $rosa->id, 'policyNumber' => 'PL-7001', 'productName' => 'PRULife Plan', 'productType' => 'life',
+            'status' => 'in_force', 'issueDate' => '2021-06-20', 'premiumCents' => 250000, 'mode' => 'monthly', 'paymentMethod' => 'auto_debit',
+            'insured' => ['name' => 'Rosa Lim', 'relationship' => 'self'], 'beneficiaries' => [['name' => 'Ana Lim', 'relationship' => 'child', 'percent' => 100]],
+        ])->assertCreated()->json('data.id');
+        $policy = Policy::findOrFail($policyId);
+
+        $this->make(Task::class, ['user_id' => $u->id, 'client_id' => $rosa->id, 'title' => 'Call about requirements', 'due_date' => '2026-06-16', 'due_time' => '09:30', 'priority' => 'High', 'status' => 'Pending', 'category' => 'Follow-up']);
+        $this->make(Task::class, ['user_id' => $u->id, 'title' => 'File papers', 'contact_name' => 'Office', 'due_date' => '2026-06-12', 'priority' => 'Low', 'status' => 'Completed', 'category' => 'Admin']);
+        $this->make(Task::class, ['user_id' => $u->id, 'title' => 'Late follow-up', 'due_date' => '2026-06-03', 'priority' => 'Medium', 'status' => 'Pending', 'category' => 'Follow-up']);
+        $this->make(Task::class, ['user_id' => $u->id, 'title' => 'Next month', 'due_date' => '2026-07-02', 'priority' => 'Medium', 'status' => 'Pending', 'category' => 'Follow-up']);
+        $this->make(Appointment::class, ['user_id' => $u->id, 'client_id' => $rosa->id, 'type' => 'Meeting', 'title' => 'Coffee and review', 'date' => '2026-06-18', 'time' => '14:00', 'detail' => 'SM Megamall']);
+        PolicyReview::query()->where('policy_id', $policy->id)->delete();
+        $this->make(PolicyReview::class, ['policy_id' => $policy->id, 'due_date' => '2026-06-20', 'status' => 'scheduled', 'scheduled_date' => '2026-06-25']);
+        PolicyDelivery::query()->updateOrCreate(['policy_id' => $policy->id], ['status' => 'scheduled', 'scheduled_date' => '2026-06-22']);
+        $this->make(AfterSale::class, ['user_id' => $u->id, 'client_id' => $rosa->id, 'policy_id' => $policy->id, 'type' => 'check_in', 'status' => 'open', 'due_date' => '2026-06-05']);
+
+        $events = collect($this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->assertOk()->json('data'));
+        $by = fn (string $kind) => $events->where('kind', $kind)->values();
+
+        $this->assertSame(['2026-06-16', '2026-06-12', '2026-06-03'], $by('task')->sortByDesc('date')->pluck('date')->values()->all());
+        $this->assertTrue($by('task')->firstWhere('title', 'File papers')['done']);
+        $this->assertTrue($by('task')->firstWhere('title', 'Late follow-up')['overdue']);
+        $this->assertSame('09:30', $by('task')->firstWhere('title', 'Call about requirements')['time']);
+        $this->assertFalse($events->contains('title', 'Next month'));
+
+        $this->assertSame(['date' => '2026-06-18', 'time' => '14:00', 'clientName' => 'Rosa Lim', 'href' => "/clients/{$rosa->id}"], array_intersect_key($by('appointment')[0], array_flip(['date', 'time', 'clientName', 'href'])));
+        $this->assertSame('Meeting · SM Megamall', $by('appointment')[0]['detail']);
+
+        $birthdays = $by('birthday');
+        $this->assertCount(1, $birthdays); // the inactive client gets none
+        $this->assertSame(['2026-06-20', 'Rosa Lim turns 36'], [$birthdays[0]['date'], $birthdays[0]['title']]);
+        $this->assertSame(['2026-06-20', '5th policy anniversary'], [$by('anniversary')[0]['date'], $by('anniversary')[0]['title']]);
+
+        $premium = $by('premium')->firstWhere('date', '2026-06-20');
+        $this->assertSame(['Premium due · PL-7001', '/payments', 'Rosa Lim'], [$premium['title'], $premium['href'], $premium['clientName']]);
+        $this->assertArrayNotHasKey('overdue', $premium); // not due yet
+
+        $this->assertSame(['2026-06-25', 'Policy review · PL-7001'], [$by('review')[0]['date'], $by('review')[0]['title']]);
+        $this->assertSame('2026-06-22', $by('delivery')[0]['date']);
+        $this->assertSame(['2026-06-05', 'Check-in', true], [$by('after_sales')[0]['date'], $by('after_sales')[0]['title'], $by('after_sales')[0]['overdue']]);
+
+        // Ordered by date, then time.
+        $this->assertSame($events->pluck('date')->sort()->values()->all(), $events->pluck('date')->all());
+
+        // After its due date an unpaid premium shows as overdue; once paid it leaves the calendar.
+        $this->travelTo(Carbon::parse('2026-06-25 10:00', 'Asia/Manila'));
+        $late = collect($this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->json('data'))->firstWhere('id', $premium['id']);
+        $this->assertTrue($late['overdue']);
+        $installment = $policy->installments()->whereDate('due_date', '2026-06-20')->firstOrFail();
+        $this->postJson("/api/v1/payments/installments/{$installment->id}", ['amountCents' => 250000, 'date' => '2026-06-25', 'method' => 'gcash'])->assertCreated();
+        $this->assertNull(collect($this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->json('data'))->firstWhere('id', "prem-{$installment->id}"));
+
+        // Birthdays and anniversaries repeat every year (a range crossing the new year works).
+        $dec = collect($this->getJson('/api/v1/calendar?from=2026-12-20&to=2027-01-31')->assertOk()->json('data'));
+        $this->assertFalse($dec->contains('kind', 'birthday'));
+        $this->getJson('/api/v1/calendar?from=2027-06-01&to=2027-06-30')->assertOk()->assertJsonFragment(['title' => 'Rosa Lim turns 37']);
+
+        // Another advisor sees nothing of this.
+        $this->actingAs(User::factory()->create());
+        $this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_the_range_is_checked(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->getJson('/api/v1/calendar?from=2026-06-30&to=2026-06-01')->assertUnprocessable();
+        $this->getJson('/api/v1/calendar?from=2026-02-30&to=2026-03-01')->assertUnprocessable();
+        $this->getJson('/api/v1/calendar?from=2026-01-01&to=2026-12-31')->assertUnprocessable()->assertJsonValidationErrors('to');
+        $this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-07-12')->assertOk(); // a 6-week month view
+        $this->getJson('/api/v1/calendar')->assertUnprocessable();
+    }
+}

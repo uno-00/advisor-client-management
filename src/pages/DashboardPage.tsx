@@ -67,33 +67,33 @@ export default function DashboardPage() {
 
       <StatCards summary={summary.data} loading={summary.isPending} error={summary.isError} onRetry={() => void summary.refetch()} />
 
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <TodaysTasks tasks={panels.data?.tasksToday} loading={panelsLoading} error={panelsError} onRetry={() => void panels.refetch()} />
         <OverdueTasks tasks={panels.data?.tasksOverdue} loading={panelsLoading} error={panelsError} onRetry={() => void panels.refetch()} />
-        <div className="lg:col-span-2 xl:col-span-1">
+        <div className="min-w-0 lg:col-span-2 xl:col-span-1">
           <UpcomingEvents events={panels.data?.events} loading={panelsLoading} error={panelsError} onRetry={() => void panels.refetch()} />
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ClientGrowthChart data={charts.data?.clientGrowth} loading={chartsLoading} error={chartsError} onRetry={() => void charts.refetch()} />
         <MonthlySalesChart data={charts.data?.monthlySales} loading={chartsLoading} error={chartsError} onRetry={() => void charts.refetch()} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <PolicyDistributionChart data={charts.data?.policyDistribution} loading={chartsLoading} error={chartsError} onRetry={() => void charts.refetch()} />
-        <div className="lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2">
           <TaskCompletionChart data={charts.data?.taskCompletion} loading={chartsLoading} error={chartsError} onRetry={() => void charts.refetch()} />
         </div>
       </div>
 
       <PipelineOverview pipeline={panels.data?.pipeline} loading={panelsLoading} error={panelsError} onRetry={() => void panels.refetch()} />
 
-      <div className="grid gap-4 lg:grid-cols-5">
-        <div className="lg:col-span-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+        <div className="min-w-0 lg:col-span-3">
           <UpcomingPremiums premiums={panels.data?.premiums} loading={panelsLoading} error={panelsError} onRetry={() => void panels.refetch()} />
         </div>
-        <div className="lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2">
           <RecentActivities activities={panels.data?.activities} loading={panelsLoading} error={panelsError} onRetry={() => void panels.refetch()} />
         </div>
       </div>

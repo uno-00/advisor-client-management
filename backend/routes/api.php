@@ -48,6 +48,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/dashboard/charts', 'charts');
         Route::get('/system/status', 'status');
         Route::get('/search', 'search');
+        Route::get('/calendar', 'calendar');
         Route::get('/notifications', 'notifications');
         Route::post('/notifications/read-all', 'markAllRead');
         Route::post('/notifications/{id}/read', 'markRead')->whereUuid('id');

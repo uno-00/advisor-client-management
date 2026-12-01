@@ -23,6 +23,7 @@ const AfterSalesPage = lazy(() => import('@/pages/AfterSalesPage'));
 const NewBusinessPage = lazy(() => import('@/pages/NewBusinessPage'));
 const PipelinePage = lazy(() => import('@/pages/PipelinePage'));
 const TasksPage = lazy(() => import('@/pages/TasksPage'));
+const CalendarPage = lazy(() => import('@/pages/CalendarPage'));
 const EmailCenterPage = lazy(() => import('@/pages/EmailCenterPage'));
 const MessagesPage = lazy(() => import('@/pages/MessagesPage'));
 const ReportsPage = lazy(() => import('@/pages/ReportsPage'));
@@ -69,6 +70,7 @@ export const appRoutes = [
   { path: '/after-sales', element: <AfterSalesPage /> },
   { path: '/new-business', element: <NewBusinessPage /> },
   { path: '/pipeline', element: <PipelinePage /> },
+  { path: '/calendar', element: <CalendarPage /> },
   { path: '/tasks', element: <TasksPage /> },
   { path: '/messages', element: <MessagesPage /> },
   { path: '/email', element: <EmailCenterPage /> },

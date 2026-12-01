@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, List, ListChecks, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Link, Navigate } from 'react-router-dom';
+import { CalendarDays, CalendarPlus, ListChecks, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { FilterBar } from '@/components/data/FilterBar';
 import { StatusBadge } from '@/components/data/StatusBadge';
 import { Button } from '@/components/ui/Button';
@@ -18,12 +18,12 @@ import { useUi } from '@/context/UiContext';
 import { useCompleteTaskM, useRemoveTaskM, useReopenTaskM, useRescheduleTaskM, useTaskList } from '@/features/modules/hooks';
 import { useUrlFilters } from '@/hooks/useUrlFilters';
 import { userMessage } from '@/services';
-import { addDays, addMonths, dayOffset, endOfMonth, startOfMonth, todayManila } from '@/lib/manila';
+import { dayOffset, todayManila } from '@/lib/manila';
 import { cn, formatDate, relativeDay } from '@/lib/utils';
 import type { Task, TaskCategory, TaskPriority } from '@/types';
 
 type Tab = 'today' | 'overdue' | 'upcoming' | 'completed' | 'all';
-const DEFAULTS = { tab: 'today', q: '', category: 'all', priority: 'all', view: 'list' };
+const DEFAULTS = { tab: 'today', q: '', category: 'all', priority: 'all', view: '' };
 const CATEGORIES: TaskCategory[] = ['Follow-up', 'Policy Review', 'Delivery', 'After Sales', 'Meeting', 'Admin'];
 const PRIORITY_TONE: Record<TaskPriority, 'danger' | 'warning' | 'neutral'> = { High: 'danger', Medium: 'warning', Low: 'neutral' };
 
@@ -57,6 +57,9 @@ export default function TasksPage() {
       onError: (e) => toast({ kind: 'error', title: 'Could not update the task', description: userMessage(e) }),
     });
 
+  // The calendar moved to its own page (with everything that has a date); old links still land there.
+  if (filters.view === 'calendar') return <Navigate to="/calendar" replace />;
+
   return (
     <div className="mx-auto max-w-[1200px] space-y-5">
       <PageHeader
@@ -64,10 +67,9 @@ export default function TasksPage() {
         subtitle="Everything you need to do, linked to your clients."
         actions={
           <>
-            <div className="flex rounded-lg bg-slate-100 p-0.5" role="group" aria-label="View">
-              <button aria-pressed={filters.view === 'list'} onClick={() => setFilters({ view: 'list' })} className={cn('flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm cursor-pointer', filters.view === 'list' ? 'bg-surface shadow-sm text-slate-900' : 'text-slate-500')}><List className="h-4 w-4" /> List</button>
-              <button aria-pressed={filters.view === 'calendar'} onClick={() => setFilters({ view: 'calendar' })} className={cn('flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm cursor-pointer', filters.view === 'calendar' ? 'bg-surface shadow-sm text-slate-900' : 'text-slate-500')}><CalendarDays className="h-4 w-4" /> Calendar</button>
-            </div>
+            <Link to="/calendar" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-slate-50 px-4 text-sm font-medium text-slate-800 hover:border-slate-300 hover:bg-slate-100">
+              <CalendarDays className="h-4 w-4" /> Calendar
+            </Link>
             <Button variant="gold" leftIcon={<Plus className="h-4 w-4" />} onClick={() => openQuickAdd('task')}>Add task</Button>
           </>
         }
@@ -79,7 +81,7 @@ export default function TasksPage() {
         <StatTile label="Completed" value={groups.completed.length} tone="success" />
       </StatRow>
 
-      <FilterBar search={filters.q} onSearchChange={(q) => setFilters({ q })} searchPlaceholder="Search tasks or clients" activeCount={activeCount - (filters.tab !== 'today' ? 1 : 0) - (filters.view !== 'list' ? 1 : 0)} onClear={reset}>
+      <FilterBar search={filters.q} onSearchChange={(q) => setFilters({ q })} searchPlaceholder="Search tasks or clients" activeCount={activeCount - (filters.tab !== 'today' ? 1 : 0)} onClear={reset}>
         <Select aria-label="Category" className="w-auto min-w-40" value={filters.category} onChange={(e) => setFilters({ category: e.target.value })}>
           <option value="all">All categories</option>
           {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
@@ -94,8 +96,6 @@ export default function TasksPage() {
         <ErrorState inline title="Couldn't load tasks" onRetry={() => void refetch()} />
       ) : isPending ? (
         <Skeleton className="h-64 w-full" />
-      ) : filters.view === 'calendar' ? (
-        <TaskCalendar tasks={pending} />
       ) : (
         <>
           <SegmentTabs<Tab> label="Task list" value={tab} onChange={(t) => setFilters({ tab: t })} items={[{ key: 'today', label: 'Today', count: groups.today.length }, { key: 'overdue', label: 'Overdue', count: groups.overdue.length }, { key: 'upcoming', label: 'Upcoming', count: groups.upcoming.length }, { key: 'completed', label: 'Completed', count: groups.completed.length }, { key: 'all', label: 'All' }]} />
@@ -137,54 +137,5 @@ export default function TasksPage() {
       )}
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} title="Delete this task?" tone="danger" confirmLabel="Delete" loading={remove.isPending} consequences={['The task is removed permanently.']} onConfirm={() => remove.mutate(deleting!.id, { onSuccess: () => { setDeleting(null); toast({ kind: 'info', title: 'Task deleted' }); } })} />
     </div>
-  );
-}
-
-function TaskCalendar({ tasks }: { tasks: Task[] }) {
-  const today = todayManila();
-  const [month, setMonth] = useState(startOfMonth(today));
-  const cells = useMemo(() => {
-    const first = month;
-    const weekday = new Date(`${first}T00:00:00Z`).getUTCDay(); // 0 = Sunday
-    const start = addDays(first, -weekday);
-    const last = endOfMonth(month);
-    const out: string[] = [];
-    for (let d = start; d <= last || out.length % 7 !== 0; d = addDays(d, 1)) out.push(d);
-    return out;
-  }, [month]);
-  const byDay = useMemo(() => {
-    const m = new Map<string, Task[]>();
-    tasks.forEach((t) => m.set(t.dueDate, [...(m.get(t.dueDate) ?? []), t]));
-    return m;
-  }, [tasks]);
-
-  return (
-    <Card className="p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-base font-semibold text-slate-900">{formatDate(month, { month: 'long', year: 'numeric' })}</h2>
-        <div className="flex gap-1">
-          <Button size="sm" variant="secondary" aria-label="Previous month" onClick={() => setMonth(startOfMonth(addMonths(month, -1)))}><ChevronLeft className="h-4 w-4" /></Button>
-          <Button size="sm" variant="secondary" onClick={() => setMonth(startOfMonth(today))}>Today</Button>
-          <Button size="sm" variant="secondary" aria-label="Next month" onClick={() => setMonth(startOfMonth(addMonths(month, 1)))}><ChevronRight className="h-4 w-4" /></Button>
-        </div>
-      </div>
-      <p className="mb-2 text-xs text-slate-500">Open tasks only.</p>
-      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-line bg-line text-xs" role="grid" aria-label="Task calendar">
-        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} role="columnheader" className="bg-slate-50 px-2 py-1.5 font-medium text-slate-500">{d}</div>)}
-        {cells.map((d) => {
-          const list = byDay.get(d) ?? [];
-          const inMonth = d.slice(0, 7) === month.slice(0, 7);
-          return (
-            <div key={d} role="gridcell" aria-label={`${formatDate(d)}: ${list.length} tasks`} className={cn('min-h-20 bg-surface p-1.5', !inMonth && 'bg-slate-50/70 text-slate-400')}>
-              <p className={cn('mb-1 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px]', d === today ? 'bg-gold-500 font-semibold text-white' : '')}>{Number(d.slice(8))}</p>
-              <ul className="space-y-0.5">
-                {list.slice(0, 3).map((t) => <li key={t.id} className={cn('truncate rounded px-1 py-0.5', d < today ? 'bg-red-50 text-red-700' : 'bg-navy-50 text-navy-700')} title={t.title}>{t.title}</li>)}
-                {list.length > 3 && <li className="px-1 text-slate-500">+{list.length - 3} more</li>}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
-    </Card>
   );
 }

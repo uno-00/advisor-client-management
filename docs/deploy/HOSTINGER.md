@@ -105,11 +105,19 @@ makes a backup once a day and checks the newest backup every Sunday.
 
 ## 9. Email
 
-1. hPanel → **Emails** → create a mailbox, e.g. `danina@your-domain.com`.
-2. In `.env`: `MAIL_MAILER=smtp`, `MAIL_USERNAME` and `MAIL_FROM_ADDRESS` = the mailbox, `MAIL_PASSWORD` = its password
-   (host `smtp.hostinger.com`, port `465`, scheme `smtps` are already set).
-3. `php artisan config:cache`.
-4. Test: add yourself as a client with your own email, write an email in the Email Center, approve it and send it.
+AdvisorDesk sends from the advisor's personal **Gmail** (set up by default). Approved emails then also appear in
+Gmail's Sent folder, and replies come back to that inbox. Gmail allows about 500 emails a day.
+
+1. Google account → **Security** → turn on **2-Step Verification**.
+2. Go to **myaccount.google.com/apppasswords**, name it `AdvisorDesk`, **Create**, and copy the 16 letters.
+   This App Password is used instead of the Gmail password (which never goes into AdvisorDesk).
+3. In `.env`: `MAIL_USERNAME` and `MAIL_FROM_ADDRESS` = the Gmail address, `MAIL_PASSWORD` = the App Password
+   (no spaces), and `MAIL_MAILER=smtp` (host `smtp.gmail.com`, port `587`, scheme `smtp` are already set).
+4. `php artisan config:cache`.
+5. Test: add yourself as a client with your own email, write an email in the Email Center, approve it and send it.
+
+To use a Hostinger mailbox instead (e.g. `danina@your-domain.com`, hPanel → **Emails**): `MAIL_SCHEME=smtps`,
+`MAIL_HOST=smtp.hostinger.com`, `MAIL_PORT=465`, and the mailbox address and password.
 
 While `MAIL_MAILER=log`, nothing is sent: emails are only written to the log.
 

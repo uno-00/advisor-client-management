@@ -442,27 +442,7 @@ export interface ClientUpdateInput {
   recipientIds: string[];
 }
 
-// ---- Email conversations (clients' replies to emails sent from AdvisorDesk) ----
-
-/** A client's reply, read from the advisor's mailbox (read-only). */
-export interface EmailReplyRow {
-  id: string;
-  clientId?: string;
-  clientName?: string;
-  fromEmail: string;
-  fromName?: string;
-  subject: string;
-  /** What the client wrote (the quoted earlier email removed). */
-  body: string;
-  /** The whole message, with the quoted part, when it had one. */
-  fullBody?: string;
-  /** Attachment names only; files are not downloaded. */
-  attachments?: string[];
-  receivedAt: string;
-  read: boolean;
-  emailId?: string;
-  threadKey?: string;
-}
+// ---- Email conversations (clients' replies and the emails they start; read from the mailbox, read-only) ----
 
 export interface MailboxStatus {
   /** An email account is set up for sending and reading replies. */
@@ -471,12 +451,6 @@ export interface MailboxStatus {
   error?: string;
   /** Watching has started (only mail arriving after that is read). */
   started?: boolean;
-}
-
-export interface RepliesResult {
-  rows: EmailReplyRow[];
-  unread: number;
-  mailbox: MailboxStatus;
 }
 
 export interface ConversationItem {

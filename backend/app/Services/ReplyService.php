@@ -185,42 +185,9 @@ class ReplyService
 
     // ------------------------------------------------------------------ reading
 
-    public static function present(EmailReply $r): array
-    {
-        return array_filter([
-            'id' => (string) $r->id,
-            'clientId' => $r->client_id ? (string) $r->client_id : null,
-            'clientName' => $r->client ? ClientService::fullName($r->client) : null,
-            'fromEmail' => $r->from_email,
-            'fromName' => $r->from_name,
-            'subject' => $r->subject ?? '(no subject)',
-            'body' => $r->body,
-            'fullBody' => $r->full_body,
-            'attachments' => $r->attachment_names ?: null,
-            'receivedAt' => $r->received_at->toIso8601String(),
-            'read' => $r->read_at !== null,
-            'emailId' => $r->email_message_id ? (string) $r->email_message_id : null,
-            'threadKey' => $r->thread_key,
-        ], fn ($v) => $v !== null);
-    }
-
     public function find(string $id): EmailReply
     {
         return EmailReply::ownedBy($this->user)->with('client')->find($id) ?? throw (new ModelNotFoundException)->setModel(EmailReply::class);
-    }
-
-    /** Email Center → Replies (newest first). */
-    public function list(array $p): array
-    {
-        $q = EmailReply::ownedBy($this->user)->with('client')->orderByDesc('received_at');
-        if (($p['status'] ?? 'all') === 'unread') {
-            $q->whereNull('read_at');
-        }
-        $search = mb_strtolower(trim((string) ($p['q'] ?? '')));
-
-        return $q->limit(300)->get()->map(fn ($r) => self::present($r))
-            ->filter(fn ($r) => $search === '' || str_contains(mb_strtolower(($r['clientName'] ?? '').' '.$r['fromEmail'].' '.$r['subject'].' '.$r['body']), $search))
-            ->values()->all();
     }
 
     public function unreadCount(): int

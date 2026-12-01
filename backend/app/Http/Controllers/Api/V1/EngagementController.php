@@ -31,21 +31,6 @@ class EngagementController extends Controller
         return new ReplyService($r->user());
     }
 
-    public function listReplies(Request $r): JsonResponse
-    {
-        $s = $this->replies($r);
-
-        return ApiResponse::success($s->list($r->query()), 200, ['mailbox' => ReplyService::lastCheck($r->user()), 'unread' => $s->unreadCount()]);
-    }
-
-    public function readReply(Request $r, string $id): Response
-    {
-        $s = $this->replies($r);
-        $s->markRead($s->find($id));
-
-        return ApiResponse::noContent();
-    }
-
     public function answerReply(Request $r, string $id): JsonResponse
     {
         $s = $this->replies($r);

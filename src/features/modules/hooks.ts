@@ -5,7 +5,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect, useRef } from 'react';
 import { api, isLiveApi } from '@/services';
 import { invalidateCrmData } from '@/lib/invalidate';
-import type { NewTaskInput } from '@/services/contracts';
 import type { DocumentCategory, OpportunityStage } from '@/types/domain';
 import type {
   AdvisorSettings, AfterSalesInput, ClientUpdateInput, CelebrationListParams, ComposeInput, DeliveryMethod, DeliveryStatus, DraftListParams, FollowUpInput, ImportRowInput, LapseListParams,
@@ -93,7 +92,6 @@ export function useMoveOpportunity() {
 
 /* ---- Tasks ---- */
 export const useTaskList = (p: TaskListParams) => useQuery({ queryKey: ['tasks', 'list', p], queryFn: () => api.tasks.list(p), placeholderData: keepPreviousData });
-export const useCreateTaskM = () => useCrmMutation((input: NewTaskInput) => api.tasks.create(input));
 export const useCompleteTaskM = () => useCrmMutation((id: string) => api.tasks.complete(id));
 export const useReopenTaskM = () => useCrmMutation((id: string) => api.tasks.reopen(id));
 export const useRescheduleTaskM = () => useCrmMutation(({ id, dueDate }: { id: string; dueDate: string }) => api.tasks.reschedule(id, dueDate));
@@ -108,9 +106,7 @@ export const useApproveDraft = () => useCrmMutation(({ id, scheduledFor }: { id:
 export const useRejectDraft = () => useCrmMutation(({ id, reason }: { id: string; reason?: string }) => api.email.reject(id, reason));
 export const useCancelDraft = () => useCrmMutation((id: string) => api.email.cancel(id));
 export const useSendDraft = () => useCrmMutation((id: string) => api.email.send(id));
-// Clients' replies (conversations started in AdvisorDesk). Refreshed every minute while open.
-export const useReplies = (p: { status?: 'all' | 'unread'; q?: string } = {}) => useQuery({ queryKey: ['email', 'replies', p], queryFn: () => api.email.replies(p), refetchInterval: 30_000, placeholderData: keepPreviousData });
-export const useMarkReplyRead = () => useCrmMutation((id: string) => api.email.markReplyRead(id));
+// Clients' messages: answering one, and checking the mailbox now.
 export const useAnswerReply = () => useCrmMutation(({ id, input }: { id: string; input: ReplyInput }) => api.email.answerReply(id, input));
 export const useCheckReplies = () => useCrmMutation(() => api.email.checkReplies());
 

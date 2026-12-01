@@ -169,8 +169,8 @@ class EmailRepliesTest extends TestCase
         $this->assertStringContainsString('> Hi Rosa', $reply->full_body);
         $this->assertSame(16, $this->u->settingsOrDefault()->fresh()->imap_last_uid);
 
-        // Seen in the app: Replies list, unread count, notification, the client's conversation.
-        $this->getJson('/api/v1/email/replies')->assertJsonCount(1, 'data')->assertJsonPath('meta.unread', 1)->assertJsonPath('data.0.clientName', 'Rosa Lim');
+        // Seen in the app: Messages list, unread count, notification, the client's conversation.
+        $this->getJson('/api/v1/messages')->assertJsonCount(1, 'data')->assertJsonPath('meta.unread', 1)->assertJsonPath('data.0.clientName', 'Rosa Lim');
         $this->getJson('/api/v1/system/status')->assertJsonPath('data.unreadReplies', 1);
         $this->assertTrue(collect($this->getJson('/api/v1/notifications')->json('data'))->contains(fn ($n) => $n['title'] === 'New reply from Rosa Lim'));
         $conv = $this->getJson("/api/v1/clients/{$this->c->id}/conversations")->assertOk()->json('data');
@@ -362,8 +362,9 @@ class EmailRepliesTest extends TestCase
         $reply->user_id = $this->u->id;
         $reply->save();
         $this->actingAs(User::factory()->create());
-        $this->getJson('/api/v1/email/replies')->assertJsonCount(0, 'data');
-        $this->postJson("/api/v1/email/replies/{$reply->id}/read")->assertNotFound();
+        $this->getJson('/api/v1/messages')->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/messages/thread?key=t')->assertNotFound();
+        $this->postJson("/api/v1/email/replies/{$reply->id}/reply", ['body' => 'x', 'mode' => 'draft'])->assertNotFound();
         $this->getJson("/api/v1/clients/{$this->c->id}/conversations")->assertNotFound();
     }
 

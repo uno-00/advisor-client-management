@@ -5,7 +5,7 @@ import { env } from '@/config/env';
 import { http } from '@/services/http/client';
 import { ApiError, isApiError } from '@/services/http/errors';
 import type { TwoFactorRequired, User } from '@/types';
-import type { MessagesResult, RepliesResult } from '@/types/modules';
+import type { MessagesResult } from '@/types/modules';
 import { del, enc, get, getPage, post, put, q } from './common';
 
 /** The settings form uses `current` / `next`; the API validates `current_password` / `password`. */
@@ -216,11 +216,6 @@ export const liveApi: Api = {
     saveTemplate: (input) => post('/email/templates', input),
     removeTemplate: (id) => del(`/email/templates/${enc(id)}`),
     prepareReminderDraft: (installmentId) => post(`/email/reminders/${enc(installmentId)}`),
-    replies: async (params) => {
-      const res = await http.get<{ data: RepliesResult['rows']; meta: { unread: number; mailbox: RepliesResult['mailbox'] } }>('/email/replies', { query: q(params) });
-      return { rows: res.data, unread: res.meta.unread, mailbox: res.meta.mailbox };
-    },
-    markReplyRead: (id) => post(`/email/replies/${enc(id)}/read`),
     answerReply: (id, input) => post(`/email/replies/${enc(id)}/reply`, input),
     checkReplies: (opts) => post('/email/replies/check', { minSeconds: opts?.minSeconds ?? 0 }),
     conversations: (clientId) => get(`/clients/${enc(clientId)}/conversations`),

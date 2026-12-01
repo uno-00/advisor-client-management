@@ -182,7 +182,7 @@ export default function CalendarPage() {
               <div className="space-y-2 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
             ) : dayEvents.length === 0 ? (
               <div className="py-8">
-                <EmptyState icon={<CalendarClock className="h-5 w-5" />} title="Nothing on this day" description={daysFromToday(selected) >= 0 ? 'Add an appointment or a task for this day.' : hidden.size ? 'Some kinds are hidden by the filters.' : undefined} />
+                <EmptyState icon={<CalendarClock className="h-5 w-5" />} title="Nothing on this day" description={hidden.size ? 'Some kinds are hidden by the filters.' : daysFromToday(selected) >= 0 ? 'Use “Add appointment” or “Add task” above — they start on this day.' : undefined} />
               </div>
             ) : (
               <ul className="divide-y divide-line" aria-label={`Items on ${longDay(selected)}`}>
@@ -190,12 +190,6 @@ export default function CalendarPage() {
               </ul>
             )}
           </div>
-          {daysFromToday(selected) >= 0 && (
-            <div className="flex gap-2 border-t border-line p-3">
-              <Button variant="secondary" size="sm" className="flex-1" leftIcon={<ListPlus className="h-4 w-4" />} onClick={() => openQuickAdd('task', { date: selected })}>Task</Button>
-              <Button variant="gold" size="sm" className="flex-1" leftIcon={<CalendarPlus className="h-4 w-4" />} onClick={() => openQuickAdd('event', { date: selected })}>Appointment</Button>
-            </div>
-          )}
         </Card>
       </div>
     </div>

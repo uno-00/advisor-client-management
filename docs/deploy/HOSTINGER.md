@@ -10,7 +10,7 @@ These steps are for Hostinger **Premium, Business or Cloud** web hosting (hPanel
 
 ## What you need first
 
-1. A Hostinger plan with **PHP 8.3 or newer** and **SSH access** (Premium, Business or Cloud).
+1. A Hostinger plan with **PHP 8.4 or newer** and **SSH access** (Premium, Business or Cloud).
 2. A **domain** connected to the plan.
 3. **SSL turned on** for the domain: hPanel → **Security → SSL**. AdvisorDesk only runs over `https://`.
 4. **SSH turned on**: hPanel → **Advanced → SSH Access**. Note the command it shows (e.g. `ssh -p 65002 u123456789@…`).
@@ -43,7 +43,7 @@ Then hPanel → **Databases → phpMyAdmin** → open the new database → **Imp
 
 ## 3. PHP version
 
-hPanel → **Advanced → PHP Configuration**: choose **PHP 8.3** (or newer). Keep the default extensions on.
+hPanel → **Advanced → PHP Configuration**: choose **PHP 8.4** (or newer — 8.3 is too old for Laravel 13). Keep the default extensions on.
 AdvisorDesk needs `pdo_mysql`, `mbstring`, `openssl`, `fileinfo`, `zip` and `curl`.
 
 ## 4. Upload the app
@@ -160,5 +160,5 @@ php artisan config:cache && php artisan route:cache && php artisan view:cache
 
 ## VPS instead of web hosting
 
-Same package and steps. Use Nginx or Apache with the site's root set to `advisordesk/public`, PHP 8.3+ with the
+Same package and steps. Use Nginx or Apache with the site's root set to `advisordesk/public`, PHP 8.4+ with the
 extensions above, MySQL/MariaDB, a Let's Encrypt certificate, and the cron line from step 8.

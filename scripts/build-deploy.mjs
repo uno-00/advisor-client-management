@@ -6,7 +6,9 @@
 // With --with-data it also exports the current database (deploy/database-for-hostinger.sql) for phpMyAdmin → Import.
 // The deploy/ folder holds the app key and client data: it is git-ignored; delete it after uploading.
 // With --update it builds an update package instead (no .env, no storage/): extract it over the server's folder.
-// Usage: node scripts/build-deploy.mjs [--with-data] [--update]
+// Optional values written into the package's .env (never passwords): --domain=example.com --db=u123_name --db-user=u123_user
+// The Gmail address is taken from this computer's backend/.env (MAIL_USERNAME). Passwords stay blank: fill them on the server.
+// Usage: node scripts/build-deploy.mjs [--with-data] [--update] [--domain=…] [--db=…] [--db-user=…]
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -18,6 +20,9 @@ const deployDir = join(root, 'deploy');
 const stage = join(deployDir, 'advisordesk');
 const withData = process.argv.includes('--with-data');
 const update = process.argv.includes('--update');
+const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).trim() || null;
+const domain = arg('domain')?.replace(/^https?:\/\//, '').replace(/\/.*$/, '').toLowerCase() ?? null;
+if (domain && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) throw new Error(`Not a domain: ${domain}`);
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 
 const run = (cmd, args, cwd, label) => {
@@ -83,8 +88,19 @@ if (update) {
   const localEnv = readFileSync(join(backend, '.env'), 'utf8');
   const appKey = localEnv.match(/^APP_KEY=(.+)$/m)?.[1]?.trim();
   if (!appKey) throw new Error('APP_KEY not found in backend/.env');
-  const template = readFileSync(join(backend, '.env.hostinger.example'), 'utf8');
-  writeFileSync(join(stage, '.env'), template.replace(/^APP_KEY=.*$/m, `APP_KEY=${appKey}`));
+  let env = readFileSync(join(backend, '.env.hostinger.example'), 'utf8').replace(/^APP_KEY=.*$/m, `APP_KEY=${appKey}`);
+  const set = (key, value) => { env = env.replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=${value}`); };
+  if (domain) {
+    const bare = domain.replace(/^www\./, '');
+    for (const k of ['APP_URL', 'FRONTEND_URL', 'CORS_ALLOWED_ORIGINS']) set(k, `https://${bare}`);
+    set('SANCTUM_STATEFUL_DOMAINS', `${bare},www.${bare}`);
+  }
+  if (arg('db')) set('DB_DATABASE', arg('db'));
+  if (arg('db-user')) set('DB_USERNAME', arg('db-user'));
+  // The sending Gmail address (not its App Password) from this computer's settings.
+  const gmail = localEnv.match(/^MAIL_USERNAME=(.+)$/m)?.[1]?.trim();
+  if (gmail && /@/.test(gmail)) { set('MAIL_USERNAME', gmail); set('MAIL_FROM_ADDRESS', gmail); }
+  writeFileSync(join(stage, '.env'), env);
 }
 
 // 7) Optional: the current database for phpMyAdmin → Import (a full backup, then its database.sql).

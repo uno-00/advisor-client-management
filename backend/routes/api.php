@@ -87,7 +87,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // Email Center (nothing is sent without approval), Greetings, Anticipated Lapses (flag-only)
     Route::controller(EngagementController::class)->group(function () {
         Route::get('/email/replies', 'listReplies');
-        Route::post('/email/replies/check', 'checkReplies')->middleware('throttle:6,1');
+        Route::post('/email/replies/check', 'checkReplies')->middleware('throttle:20,1');
         Route::post('/email/replies/{id}/read', 'readReply')->whereNumber('id');
         Route::post('/email/replies/{id}/reply', 'answerReply')->whereNumber('id');
         Route::get('/clients/{id}/conversations', 'conversations')->whereNumber('id');

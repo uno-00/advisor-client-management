@@ -218,7 +218,7 @@ export const liveApi: Api = {
     },
     markReplyRead: (id) => post(`/email/replies/${enc(id)}/read`),
     answerReply: (id, input) => post(`/email/replies/${enc(id)}/reply`, input),
-    checkReplies: () => post('/email/replies/check'),
+    checkReplies: (opts) => post('/email/replies/check', { minSeconds: opts?.minSeconds ?? 0 }),
     conversations: (clientId) => get(`/clients/${enc(clientId)}/conversations`),
     markConversationsRead: (clientId) => post(`/clients/${enc(clientId)}/conversations/read`),
   },

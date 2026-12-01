@@ -298,7 +298,8 @@ export interface EmailApi {
   /** Answer a client's reply in the same thread: send now, or save as a draft for approval. */
   answerReply(id: string, input: ReplyInput): Promise<{ id: string; status: string }>;
   /** Look for new replies now (it also happens every 5 minutes). */
-  checkReplies(): Promise<{ saved: number; error?: string | null; mailbox: MailboxStatus }>;
+  /** minSeconds: skip when the mailbox was checked less than this many seconds ago (used by the live check). */
+  checkReplies(opts?: { minSeconds?: number }): Promise<{ saved: number; error?: string | null; mailbox: MailboxStatus }>;
   /** A client's emails and replies, grouped by conversation (newest first). */
   conversations(clientId: string): Promise<ConversationThread[]>;
   markConversationsRead(clientId: string): Promise<void>;

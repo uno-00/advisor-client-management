@@ -55,7 +55,7 @@ class EngagementController extends Controller
     /** "Check now": looks for new replies right away (the scheduled check runs every 5 minutes). */
     public function checkReplies(Request $r): JsonResponse
     {
-        $res = $this->replies($r)->fetch();
+        $res = $this->replies($r)->fetch(null, (int) $r->input('minSeconds', 0));
 
         return ApiResponse::success($res + ['mailbox' => ReplyService::lastCheck($r->user()->fresh())]);
     }

@@ -191,7 +191,7 @@ export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
   replies: () => simulate(() => ({ rows: [], unread: 0, mailbox: { configured: false } }), 200),
   markReplyRead: () => simulate(() => undefined, 100),
   answerReply: () => simulate<{ id: string; status: string }>(() => { throw rule('BR-EML-03', 'Demo mode: there are no client replies to answer.'); }, 200),
-  checkReplies: () => simulate(() => ({ saved: 0, error: null, mailbox: { configured: false } }), 300),
+  checkReplies: (_opts?: { minSeconds?: number }) => simulate(() => ({ saved: 0, error: null, mailbox: { configured: false } }), 300),
   conversations: (clientId: string) =>
     simulate(() => {
       const mine = getState().drafts.filter((d) => d.clientId === clientId && d.status !== 'cancelled' && d.status !== 'rejected');

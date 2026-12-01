@@ -197,6 +197,22 @@ class EmailRepliesTest extends TestCase
         $this->postJson("/api/v1/email/replies/{$reply->id}/reply", ['body' => 'Draft answer', 'mode' => 'draft'])->assertCreated()->assertJsonPath('data.status', 'pending_approval');
     }
 
+    /** The open app asks often: a check right after another one does not open the mailbox again. */
+    public function test_frequent_checks_are_skipped_when_the_mailbox_was_just_checked(): void
+    {
+        $this->setUpAdvisor();
+        $box = new FakeMailbox([1 => $this->raw('x@example.com', 'old', 'old')]);
+        (new ReplyService($this->u))->fetch($box); // first check
+        $this->assertCount(1, $box->opened);
+
+        (new ReplyService($this->u))->fetch($box, 15);
+        $this->assertCount(1, $box->opened, 'skipped: checked less than 15 seconds ago');
+
+        $this->travel(20)->seconds();
+        (new ReplyService($this->u))->fetch($box, 15);
+        $this->assertCount(2, $box->opened);
+    }
+
     public function test_mailbox_errors_never_break_anything_and_other_advisors_see_nothing(): void
     {
         $this->setUpAdvisor();

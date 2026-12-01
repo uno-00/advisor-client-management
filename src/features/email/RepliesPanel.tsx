@@ -8,7 +8,7 @@ import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
 import { ErrorState } from '@/components/feedback/ErrorBoundary';
 import { useToast } from '@/context/ToastContext';
-import { useCheckReplies, useMarkReplyRead, useReplies } from '@/features/modules/hooks';
+import { useCheckReplies, useLiveReplyCheck, useMarkReplyRead, useReplies } from '@/features/modules/hooks';
 import { userMessage } from '@/services';
 import { cn, timeAgo } from '@/lib/utils';
 import type { EmailReplyRow, MailboxStatus } from '@/types/modules';
@@ -18,8 +18,8 @@ export function mailboxLine(m?: MailboxStatus): string {
   if (!m) return '';
   if (!m.configured) return 'No email account is connected here, so replies are not read.';
   if (m.error) return `Last check had a problem: ${m.error}`;
-  if (!m.checkedAt) return 'Replies are checked every 5 minutes.';
-  return `Checked ${timeAgo(m.checkedAt)} · every 5 minutes. Only replies to emails sent from AdvisorDesk are shown.`;
+  if (!m.checkedAt) return 'Replies are checked every minute.';
+  return `Checked ${timeAgo(m.checkedAt)}. New replies appear here within about 20 seconds while this page is open. Only replies to emails sent from AdvisorDesk are shown.`;
 }
 
 export function RepliesPanel({ q }: { q: string }) {
@@ -29,6 +29,7 @@ export function RepliesPanel({ q }: { q: string }) {
   const markRead = useMarkReplyRead();
   const [openId, setOpenId] = useState<string | null>(null);
   const opened = data?.rows.find((r) => r.id === openId) ?? null;
+  useLiveReplyCheck(true, (n) => toast({ kind: 'info', title: n === 1 ? 'New reply' : `${n} new replies`, description: 'It is at the top of the list.' }));
 
   useEffect(() => {
     if (opened && !opened.read) markRead.mutate(opened.id);

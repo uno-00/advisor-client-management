@@ -153,8 +153,8 @@ $job = function (string $command): Closure {
 // Approved emails go out at the date and time chosen (checked every minute).
 Schedule::call($job('emails:send-scheduled'))->name('emails:send-scheduled')->everyMinute()->withoutOverlapping(5);
 
-// Clients' replies: every 5 minutes.
-Schedule::call($job('emails:fetch-replies'))->name('emails:fetch-replies')->everyFiveMinutes()->withoutOverlapping(10);
+// Clients' replies: every minute (the open app also checks every ~20 seconds).
+Schedule::call($job('emails:fetch-replies'))->name('emails:fetch-replies')->everyMinute()->withoutOverlapping(5);
 
 // Automation every hour 06:00–21:00 Manila: the first run of the day does the work; later runs only catch up.
 Schedule::call($job('automation:run'))->name('automation:run')->timezone('Asia/Manila')->hourly()->between('6:00', '21:00')->withoutOverlapping(30);

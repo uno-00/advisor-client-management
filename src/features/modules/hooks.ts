@@ -2,7 +2,8 @@ import type { PlanCharge, ReplyInput } from '@/types/modules';
 // Query + mutation hooks for the modules after Policies. Every write refreshes all CRM data (see invalidateCrmData),
 // so badges, dashboard KPIs, client profiles and reports stay consistent with what was just changed.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/services';
+import { useEffect, useRef } from 'react';
+import { api, isLiveApi } from '@/services';
 import { invalidateCrmData } from '@/lib/invalidate';
 import type { NewTaskInput } from '@/services/contracts';
 import type { OpportunityStage } from '@/types/domain';
@@ -108,11 +109,46 @@ export const useRejectDraft = () => useCrmMutation(({ id, reason }: { id: string
 export const useCancelDraft = () => useCrmMutation((id: string) => api.email.cancel(id));
 export const useSendDraft = () => useCrmMutation((id: string) => api.email.send(id));
 // Clients' replies (conversations started in AdvisorDesk). Refreshed every minute while open.
-export const useReplies = (p: { status?: 'all' | 'unread'; q?: string } = {}) => useQuery({ queryKey: ['email', 'replies', p], queryFn: () => api.email.replies(p), refetchInterval: 60_000, placeholderData: keepPreviousData });
+export const useReplies = (p: { status?: 'all' | 'unread'; q?: string } = {}) => useQuery({ queryKey: ['email', 'replies', p], queryFn: () => api.email.replies(p), refetchInterval: 30_000, placeholderData: keepPreviousData });
 export const useMarkReplyRead = () => useCrmMutation((id: string) => api.email.markReplyRead(id));
 export const useAnswerReply = () => useCrmMutation(({ id, input }: { id: string; input: ReplyInput }) => api.email.answerReply(id, input));
 export const useCheckReplies = () => useCrmMutation(() => api.email.checkReplies());
-export const useConversations = (clientId: string | undefined) => useQuery({ queryKey: ['email', 'conversations', clientId], queryFn: () => api.email.conversations(clientId!), enabled: !!clientId, refetchInterval: 60_000 });
+
+/**
+ * Near real time: while a replies view is open (and the browser tab is visible), ask the server to check the mailbox
+ * every 20 seconds; new replies appear right away with a notice. The server also checks every minute on its own.
+ */
+export function useLiveReplyCheck(active: boolean, onNew?: (count: number) => void) {
+  const qc = useQueryClient();
+  const onNewRef = useRef(onNew);
+  onNewRef.current = onNew;
+  useEffect(() => {
+    if (!active || !isLiveApi) return;
+    let stopped = false;
+    const tick = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const r = await api.email.checkReplies({ minSeconds: 15 });
+        if (!stopped && r.saved > 0) {
+          await invalidateCrmData(qc);
+          onNewRef.current?.(r.saved);
+        }
+      } catch {
+        /* the next tick tries again; the server also checks every minute */
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => void tick(), 20_000);
+    const onVisible = () => document.visibilityState === 'visible' && void tick();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [active, qc]);
+}
+export const useConversations = (clientId: string | undefined) => useQuery({ queryKey: ['email', 'conversations', clientId], queryFn: () => api.email.conversations(clientId!), enabled: !!clientId, refetchInterval: 30_000 });
 export const useMarkConversationsRead = () => useCrmMutation((clientId: string) => api.email.markConversationsRead(clientId));
 export const useSaveTemplate = () => useCrmMutation((input: TemplateInput) => api.email.saveTemplate(input));
 export const useRemoveTemplate = () => useCrmMutation((id: string) => api.email.removeTemplate(id));

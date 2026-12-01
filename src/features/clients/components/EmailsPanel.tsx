@@ -8,7 +8,8 @@ import { Card, CardBody } from '@/components/ui/Card';
 import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { ErrorState } from '@/components/feedback/ErrorBoundary';
 import { ReplyComposer } from '@/features/email/ReplyComposer';
-import { useConversations, useMarkConversationsRead } from '@/features/modules/hooks';
+import { useConversations, useLiveReplyCheck, useMarkConversationsRead } from '@/features/modules/hooks';
+import { useToast } from '@/context/ToastContext';
 import { formatScheduleAt } from '@/lib/manila';
 import { cn } from '@/lib/utils';
 import type { ClientDetail } from '@/types/clients';
@@ -87,6 +88,8 @@ function Thread({ thread, client, defaultOpen }: { thread: ConversationThread; c
 export function EmailsPanel({ client }: { client: ClientDetail }) {
   const { data, isPending, isError, refetch } = useConversations(client.id);
   const markRead = useMarkConversationsRead();
+  const toast = useToast();
+  useLiveReplyCheck(true, () => toast({ kind: 'info', title: `New reply from ${client.firstName}`, description: 'The conversation is updated.' }));
   const unread = (data ?? []).reduce((n, t) => n + t.unread, 0);
 
   // Viewing the conversations marks the client's replies as read (in AdvisorDesk only).

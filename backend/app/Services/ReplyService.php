@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\BusinessRuleException;
+use App\Models\AdvisorSetting;
 use App\Models\Client;
 use App\Models\EmailMessage;
 use App\Models\EmailReply;
@@ -12,6 +13,7 @@ use App\Support\ImapReader;
 use App\Support\MimeMessage;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 /**
@@ -44,13 +46,31 @@ class ReplyService
     }
 
     /** @return array{started: bool, looked: int, saved: int, error: ?string} */
-    public function fetch(?ImapReader $imap = null): array
+    public function fetch(?ImapReader $imap = null, int $minSeconds = 0): array
     {
         $out = ['started' => false, 'looked' => 0, 'saved' => 0, 'error' => null];
         if (! $imap && ! self::mailboxConfigured()) {
             return $out;
         }
         $s = $this->user->settingsOrDefault();
+        // The open app asks every ~20 s and the server every minute: skip when checked a moment ago, and never let
+        // two checks run at once (the second simply returns).
+        if ($minSeconds > 0 && $s->imap_checked_at && $s->imap_checked_at->greaterThan(now()->subSeconds($minSeconds))) {
+            return $out;
+        }
+        $lock = Cache::lock("imap-fetch:{$this->user->id}", 120);
+        if (! $lock->get()) {
+            return $out;
+        }
+        try {
+            return $this->fetchLocked($imap, $s, $out);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function fetchLocked(?ImapReader $imap, AdvisorSetting $s, array $out): array
+    {
         $own = strtolower((string) config('mail.mailers.smtp.username'));
         $imap ??= new ImapReader(self::imapHost(), (int) config('advisordesk.imap_port', 993), (string) config('mail.mailers.smtp.username'), (string) config('mail.mailers.smtp.password'));
         try {

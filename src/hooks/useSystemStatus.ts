@@ -7,7 +7,7 @@ export function useSystemStatus() {
   return useQuery({
     queryKey: queryKeys.system.status,
     queryFn: () => api.system.status(),
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
   });
 }
 

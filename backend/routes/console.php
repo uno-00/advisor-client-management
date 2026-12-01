@@ -2,7 +2,9 @@
 
 use App\Models\EmailReply;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\AutomationService;
+use App\Services\ClientDataReset;
 use App\Services\DatabaseBackup;
 use App\Services\FundPriceService;
 use App\Services\ReplyService;
@@ -147,6 +149,37 @@ Artisan::command('backup:restore {file? : Backup file name} {--force : Do not as
 
     return 0;
 })->purpose('Restore a backup (asks first; saves the current data before restoring)');
+
+Artisan::command('data:clear-clients {--force : Do not ask for confirmation}', function (ClientDataReset $reset, DatabaseBackup $backups, AuditLogger $audit) {
+    if (User::count() !== 1) {
+        $this->error('This is for a single-advisor AdvisorDesk. Nothing was changed.');
+
+        return 1;
+    }
+    $counts = $reset->counts();
+    $this->warn('This deletes EVERY client and everything that belongs to them:');
+    $this->table(['What', 'Rows'], array_map(fn ($t) => [ClientDataReset::TABLES[$t], $counts[$t]], array_keys($counts)));
+    $this->line('Stored files (documents, receipts, signed forms, update pictures): '.$reset->fileCount());
+    $this->line('Kept: your account and password, settings, email templates, fund prices, backups and the audit log.');
+    if (array_sum($counts) === 0 && $reset->fileCount() === 0) {
+        $this->info('There is nothing to delete.');
+
+        return 0;
+    }
+    if (! $this->option('force') && $this->ask('Type DELETE to continue') !== 'DELETE') {
+        $this->line('Cancelled. Nothing was changed.');
+
+        return 1;
+    }
+    $this->line('Saving a backup first…');
+    $backup = $backups->create('manual');
+    $this->info("Backup saved: {$backup}");
+    $done = $reset->clear();
+    $audit->log('Cleared all client data', 'Backup '.$backup, User::first());
+    $this->info(sprintf('Done: %d rows and %d files deleted. Your account and settings are unchanged.', array_sum($done['rows']), $done['files']));
+
+    return 0;
+})->purpose('Delete all clients and their data (for a fresh start); a backup is saved first');
 
 // ---- Schedule ----
 // Every job runs INSIDE the scheduler process (Schedule::call + Artisan::call), not as a separate process

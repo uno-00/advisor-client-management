@@ -40,7 +40,7 @@ export const mockCalendar: CalendarApi = {
       for (const a of s.appointments) {
         if (!inRange(a.date)) continue;
         const c = s.clients.find((x) => fullName(x).toLowerCase() === a.clientName.trim().toLowerCase());
-        out.push({ id: `appt-${a.id}`, kind: 'appointment', date: a.date, title: a.title, detail: a.detail ? `${a.type} · ${a.detail}` : a.type, clientName: a.clientName || undefined, clientId: c?.id, appointmentId: a.id, appointmentType: a.type, notes: a.detail, href: c ? `/clients/${c.id}` : `/calendar?day=${a.date}` });
+        out.push({ id: `appt-${a.id}`, kind: 'appointment', date: a.date, title: a.title, detail: a.detail ? `${a.type} · ${a.detail}` : a.type, clientName: a.clientName || undefined, clientId: c?.id, appointmentId: a.id, appointmentType: a.type, notes: a.detail, href: c ? `/clients/${c.id}` : `/calendar?day=${a.date}`, done: a.completed || undefined, overdue: (!a.completed && a.date < today) || undefined });
       }
       for (const t of s.tasks) {
         if (!inRange(t.dueDate)) continue;

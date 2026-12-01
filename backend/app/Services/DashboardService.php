@@ -159,7 +159,7 @@ final class DashboardService
         }
         foreach ($this->d->appointments() as $a) {
             $iso = $a->date->toDateString();
-            if (Manila::daysFromToday($iso) >= 0 && Manila::diffDays($today, $iso) <= $days) {
+            if ($a->completed_at === null && Manila::daysFromToday($iso) >= 0 && Manila::diffDays($today, $iso) <= $days) {
                 $events[] = array_filter(['id' => "appt_{$a->id}", 'type' => $a->type, 'title' => $a->title, 'clientName' => $a->client ? ClientService::fullName($a->client) : (string) $a->contact_name, 'date' => $iso, 'detail' => $a->detail], fn ($v) => $v !== null);
             }
         }

@@ -163,7 +163,11 @@ export interface FundPricesApi {
 }
 
 export interface AppointmentsApi {
+  /** Every appointment, oldest first (searched by title, person, type or notes). */
+  list(params?: { q?: string }): Promise<Appointment[]>;
   create(input: Omit<Appointment, 'id'>): Promise<Appointment>;
+  complete(id: string): Promise<Appointment>;
+  reopen(id: string): Promise<Appointment>;
   remove(id: string): Promise<void>;
 }
 

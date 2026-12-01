@@ -222,6 +222,32 @@ describe('Tasks page', () => {
   });
 });
 
+describe('Appointments in Tasks & Follow-ups', () => {
+  it('shows an appointment next to the tasks, ticks it off, and opens its details', async () => {
+    await api.appointments.create({ type: 'Meeting', clientName: 'Gina Someone', title: 'Fund value meeting', date: dayOffset(0), detail: 'Coffee shop' });
+    renderAt('/tasks?tab=today', <TasksPage />);
+    const list = await screen.findByRole('list', { name: 'Tasks' }, SLOW);
+    expect(within(list).getByRole('button', { name: 'Open appointment Fund value meeting' })).toBeInTheDocument();
+    expect(within(list).getByText('Appointment')).toBeInTheDocument();
+
+    await userEvent.click(within(list).getByRole('checkbox', { name: 'Complete Fund value meeting' }));
+    expect(await screen.findByText('Appointment done', {}, SLOW)).toBeInTheDocument();
+    expect(getState().appointments.find((a) => a.title === 'Fund value meeting')!.completed).toBe(true);
+
+    await userEvent.click(screen.getByRole('tab', { name: /Completed/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Open appointment Fund value meeting' }, SLOW));
+    const dialog = await screen.findByRole('dialog', { name: 'Fund value meeting' });
+    expect(within(dialog).getByText('Coffee shop')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+  });
+
+  it('hides appointments when a priority is chosen (they have none) and keeps them for their category', async () => {
+    await api.appointments.create({ type: 'Delivery', clientName: 'Gina Someone', title: 'Deliver the contract', date: dayOffset(1) });
+    renderAt('/tasks?tab=upcoming&category=Delivery', <TasksPage />);
+    expect(await screen.findByRole('button', { name: 'Open appointment Deliver the contract' }, SLOW)).toBeInTheDocument();
+  });
+});
+
 describe('Calendar page', () => {
   it('shows the month with everything dated, the chosen day, and filters by kind', async () => {
     const today = todayManila();

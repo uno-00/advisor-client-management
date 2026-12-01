@@ -14,7 +14,7 @@ class Appointment extends Model
 
     protected function casts(): array
     {
-        return ['date' => 'date'];
+        return ['date' => 'date', 'completed_at' => 'datetime'];
     }
 
     public function client(): BelongsTo

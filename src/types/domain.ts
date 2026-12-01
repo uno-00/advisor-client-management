@@ -305,9 +305,15 @@ export interface Appointment {
   id: string;
   type: 'Meeting' | 'Policy Review' | 'Delivery';
   clientName: string;
+  /** Set when the name matches one of the advisor's clients. */
+  clientId?: string;
   title: string;
   date: string;
+  /** HH:mm, when it has one */
+  time?: string;
   detail?: string;
+  /** Ticked off (it took place). Appointments show in Tasks & Follow-ups next to the tasks. */
+  completed?: boolean;
 }
 
 /** An email prepared for the advisor to review. Nothing is sent from here (BR-SAFE-02). */

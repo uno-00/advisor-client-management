@@ -54,7 +54,8 @@ final class CalendarService
                 $events[] = ['id' => "appt-{$a->id}", 'kind' => 'appointment', 'date' => $iso, 'time' => $a->time ? substr((string) $a->time, 0, 5) : null,
                     'title' => $a->title, 'detail' => $a->type.($a->detail ? " · {$a->detail}" : ''), 'clientName' => $name($a->client, $a->contact_name),
                     'clientId' => $a->client ? (string) $a->client->id : null, 'appointmentId' => (string) $a->id, 'appointmentType' => $a->type,
-                    'notes' => $a->detail, 'href' => $a->client ? "/clients/{$a->client->id}" : '/calendar?day='.$iso];
+                    'notes' => $a->detail, 'href' => $a->client ? "/clients/{$a->client->id}" : '/calendar?day='.$iso,
+                    'done' => $a->completed_at !== null, 'overdue' => $a->completed_at === null && $iso < $today];
             }
         }
 

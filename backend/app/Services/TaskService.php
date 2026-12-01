@@ -44,10 +44,41 @@ final class TaskService
             'id' => (string) $a->id,
             'type' => $a->type,
             'clientName' => $a->client ? ClientService::fullName($a->client) : (string) $a->contact_name,
+            'clientId' => $a->client_id ? (string) $a->client_id : null,
             'title' => $a->title,
             'date' => $a->date->toDateString(),
+            'time' => $a->time ? substr((string) $a->time, 0, 5) : null,
             'detail' => $a->detail,
+            'completed' => $a->completed_at !== null,
         ], fn ($v) => $v !== null);
+    }
+
+    /** Appointments for Tasks & Follow-ups (they show next to the tasks), optionally searched; oldest first. */
+    public function listAppointments(array $p): array
+    {
+        $q = mb_strtolower(trim((string) ($p['q'] ?? '')));
+
+        return Appointment::ownedBy($this->user)->with('client')->orderBy('date')->orderBy('time')->get()
+            ->map(fn (Appointment $a) => self::presentAppointment($a))
+            ->filter(fn (array $r) => $q === '' || str_contains(mb_strtolower($r['title'].' '.$r['clientName'].' '.$r['type'].' '.($r['detail'] ?? '')), $q))
+            ->values()->all();
+    }
+
+    public function findAppointment(int|string $id): Appointment
+    {
+        return Appointment::ownedBy($this->user)->with('client')->find($id) ?? throw (new ModelNotFoundException)->setModel(Appointment::class);
+    }
+
+    /** Ticks the appointment off (it took place), or back on. */
+    public function setAppointmentDone(Appointment $a, bool $done): Appointment
+    {
+        $a->completed_at = $done ? ($a->completed_at ?? now()) : null;
+        $a->save();
+        if ($done) {
+            ActivityFeed::push($this->user, 'task', "Completed {$a->type}: {$a->title}", $a->client_id);
+        }
+
+        return $a;
     }
 
     public function find(int|string $id): Task
@@ -191,7 +222,7 @@ final class TaskService
 
     public function deleteAppointment(int|string $id): void
     {
-        $a = Appointment::ownedBy($this->user)->find($id) ?? throw (new ModelNotFoundException)->setModel(Appointment::class);
+        $a = $this->findAppointment($id);
         $who = $a->client_id ? ClientService::fullName($a->client) : (string) $a->contact_name;
         $a->delete();
         ActivityFeed::push($this->user, 'client', "{$a->type} with {$who} removed", $a->client_id);

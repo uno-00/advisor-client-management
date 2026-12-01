@@ -89,7 +89,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/{id}/reschedule', 'reschedule')->whereNumber('id');
         Route::delete('/{id}', 'destroy')->whereNumber('id');
     });
+    Route::get('/appointments', [TaskController::class, 'appointments']);
     Route::post('/appointments', [TaskController::class, 'storeAppointment']);
+    Route::post('/appointments/{id}/complete', [TaskController::class, 'completeAppointment'])->whereNumber('id');
+    Route::post('/appointments/{id}/reopen', [TaskController::class, 'reopenAppointment'])->whereNumber('id');
     Route::delete('/appointments/{id}', [TaskController::class, 'destroyAppointment'])->whereNumber('id');
 
     // Email Center (nothing is sent without approval), Greetings, Anticipated Lapses (flag-only)

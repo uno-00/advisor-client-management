@@ -151,7 +151,7 @@ export function upcomingEvents(data: SeedData, days = 14, today = todayManila())
       events.push({ id: `anniv_${p.id}`, type: 'Policy Anniversary', title: `${occ.count}${ordinal(occ.count)} policy anniversary`, clientName: fullName(owner), date: occ.date, detail: `${p.productName} · ${p.policyNumber}` });
     }
   });
-  data.appointments.filter((a) => daysFromToday(a.date) >= 0 && diffDays(today, a.date) <= days).forEach((a) => events.push({ id: a.id, type: a.type, title: a.title, clientName: a.clientName, date: a.date, detail: a.detail }));
+  data.appointments.filter((a) => !a.completed && daysFromToday(a.date) >= 0 && diffDays(today, a.date) <= days).forEach((a) => events.push({ id: a.id, type: a.type, title: a.title, clientName: a.clientName, date: a.date, detail: a.detail }));
   return events.sort((a, b) => a.date.localeCompare(b.date) || a.clientName.localeCompare(b.clientName));
 }
 

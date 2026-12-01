@@ -42,6 +42,16 @@ function findTask(id: string): Task {
   return t;
 }
 
+/** Ticks an appointment off (it took place), or back on. */
+const setAppointmentDone = (id: string, done: boolean) =>
+  simulate(() => {
+    const a = getState().appointments.find((x) => x.id === id);
+    if (!a) throw new ApiError({ status: 404, code: 'not_found', message: 'Appointment was not found.' });
+    a.completed = done || undefined;
+    if (done) pushActivity('task', `Completed ${a.type}: ${a.title}`);
+    return { ...a };
+  }, 200);
+
 export const mockApi: Api = {
   auth: {
     me: () => simulate(() => (mockSession.isSignedIn() ? mockUser : null), 120),
@@ -178,6 +188,17 @@ export const mockApi: Api = {
         pushActivity('client', `${appt.type} scheduled with ${appt.clientName}`);
         return appt;
       }, 300),
+    list: (params) =>
+      simulate(() => {
+        const q = (params?.q ?? '').trim().toLowerCase();
+        const byName = new Map(getState().clients.map((c) => [fullName(c).toLowerCase(), c.id]));
+        return getState()
+          .appointments.map((a) => ({ ...a, clientId: a.clientId ?? byName.get(a.clientName.trim().toLowerCase()) }))
+          .filter((a) => !q || `${a.title} ${a.clientName} ${a.type} ${a.detail ?? ''}`.toLowerCase().includes(q))
+          .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99').localeCompare(b.time ?? '99'));
+      }, 150),
+    complete: (id) => setAppointmentDone(id, true),
+    reopen: (id) => setAppointmentDone(id, false),
     remove: (id) =>
       simulate(() => {
         const s = getState();

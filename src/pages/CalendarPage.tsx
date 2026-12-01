@@ -4,22 +4,19 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Award, Cake, CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, HeartHandshake, ListChecks, ListPlus, Trash2, Truck, UserRound, Wallet, type LucideIcon } from 'lucide-react';
+import { Award, Cake, CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, HeartHandshake, ListChecks, ListPlus, Truck, Wallet, type LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState, Skeleton } from '@/components/ui/Feedback';
-import { Modal } from '@/components/ui/Modal';
-import { ConfirmDialog } from '@/components/feedback/ConfirmDialog';
 import { ErrorState } from '@/components/feedback/ErrorBoundary';
 import { PageHeader } from '@/components/layout/PageParts';
-import { useToast } from '@/context/ToastContext';
 import { useUi } from '@/context/UiContext';
-import { useCrmMutation } from '@/features/modules/hooks';
 import { useUrlFilters } from '@/hooks/useUrlFilters';
 import { addDays, addMonths, daysFromToday, startOfMonth, todayManila } from '@/lib/manila';
 import { cn } from '@/lib/utils';
-import { api, userMessage } from '@/services';
+import { api } from '@/services';
+import { AppointmentDialog } from '@/features/appointments/AppointmentDialog';
 import type { CalendarEvent, CalendarKind } from '@/types/modules';
 
 export const KINDS: { kind: CalendarKind; label: string; icon: LucideIcon; dot: string; tint: string }[] = [
@@ -224,7 +221,7 @@ function EventRow({ e }: { e: CalendarEvent }) {
     return (
       <li>
         <button className={cn(row, 'cursor-pointer')} onClick={() => setOpen(true)}>{inner}</button>
-        {open && <AppointmentDialog e={e} onClose={() => setOpen(false)} />}
+        {open && <AppointmentDialog appt={{ id: e.appointmentId, title: e.title, type: e.appointmentType, date: e.date, time: e.time, clientName: e.clientName, clientId: e.clientId, notes: e.notes, completed: e.done }} onClose={() => setOpen(false)} />}
       </li>
     );
   }
@@ -232,72 +229,5 @@ function EventRow({ e }: { e: CalendarEvent }) {
     <li>
       <Link to={e.href} className={row}>{inner}</Link>
     </li>
-  );
-}
-
-function AppointmentDialog({ e, onClose }: { e: CalendarEvent; onClose: () => void }) {
-  const toast = useToast();
-  const [confirm, setConfirm] = useState(false);
-  const remove = useCrmMutation((id: string) => api.appointments.remove(id));
-  const when = `${longDay(e.date)}${e.time ? ` · ${time12(e.time)}` : ''}`;
-  return (
-    <>
-      <Modal
-        open={!confirm}
-        onClose={onClose}
-        title={e.title}
-        description={e.appointmentType ?? 'Appointment'}
-        footer={
-          <>
-            <Button variant="ghost" className="mr-auto text-red-600 hover:bg-red-500/10 hover:text-red-700" leftIcon={<Trash2 className="h-4 w-4" />} onClick={() => setConfirm(true)}>Delete</Button>
-            <Button variant="secondary" onClick={onClose}>Close</Button>
-          </>
-        }
-      >
-        <dl className="space-y-3 text-sm">
-          <div className="flex gap-3">
-            <dt className="w-20 shrink-0 text-slate-500">When</dt>
-            <dd className="text-slate-900">{when}</dd>
-          </div>
-          <div className="flex gap-3">
-            <dt className="w-20 shrink-0 text-slate-500">With</dt>
-            <dd className="text-slate-900">
-              {e.clientName ?? '—'}
-              {e.clientId ? (
-                <Link to={`/clients/${e.clientId}`} className="ml-2 inline-flex items-center gap-1 text-xs font-medium text-navy-600 hover:underline">
-                  <UserRound className="h-3.5 w-3.5" /> Open client profile
-                </Link>
-              ) : (
-                <span className="mt-0.5 block text-xs text-slate-500">Not linked to a client in AdvisorDesk (no client with this exact name).</span>
-              )}
-            </dd>
-          </div>
-          {e.notes && (
-            <div className="flex gap-3">
-              <dt className="w-20 shrink-0 text-slate-500">Notes</dt>
-              <dd className="whitespace-pre-wrap text-slate-900">{e.notes}</dd>
-            </div>
-          )}
-        </dl>
-      </Modal>
-      <ConfirmDialog
-        open={confirm}
-        onClose={() => setConfirm(false)}
-        title="Delete this appointment?"
-        tone="danger"
-        confirmLabel="Delete"
-        loading={remove.isPending}
-        consequences={[`${e.title} — ${when}`, 'It is removed from the calendar and the dashboard.']}
-        onConfirm={() =>
-          remove.mutate(e.appointmentId!, {
-            onSuccess: () => {
-              toast({ kind: 'info', title: 'Appointment deleted', description: e.title });
-              onClose();
-            },
-            onError: (err) => toast({ kind: 'error', title: 'Could not delete the appointment', description: userMessage(err) }),
-          })
-        }
-      />
-    </>
   );
 }

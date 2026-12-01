@@ -122,6 +122,38 @@ class CalendarTest extends TestCase
         $this->assertNotNull($a['id']);
     }
 
+    /** Appointments show in Tasks & Follow-ups and can be ticked off; the Calendar and the Dashboard follow. */
+    public function test_appointments_are_listed_and_can_be_ticked_off(): void
+    {
+        $this->travelTo(Carbon::parse('2026-06-15 10:00', 'Asia/Manila'));
+        $this->actingAs($u = User::factory()->create());
+        $rosa = $u->clients()->create(['first_name' => 'Gina', 'last_name' => 'Matulac', 'status' => 'active', 'birth_date' => '1990-01-01']);
+        $id = $this->postJson('/api/v1/appointments', ['type' => 'Meeting', 'clientName' => 'gina matulac', 'title' => 'Fund value meeting', 'date' => '2026-06-15', 'detail' => 'Coffee shop'])->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/appointments', ['type' => 'Delivery', 'clientName' => 'Someone Else', 'title' => 'Deliver contract', 'date' => '2026-06-18'])->assertCreated();
+        $this->make(Appointment::class, ['user_id' => $u->id, 'type' => 'Meeting', 'title' => 'Missed meeting', 'date' => '2026-06-10', 'contact_name' => 'Old Contact']);
+
+        $list = $this->getJson('/api/v1/appointments')->assertOk()->json('data');
+        $this->assertSame(['Missed meeting', 'Fund value meeting', 'Deliver contract'], array_column($list, 'title'));
+        $this->assertEquals(['clientId' => (string) $rosa->id, 'clientName' => 'Gina Matulac', 'completed' => false], array_intersect_key($list[1], array_flip(['clientId', 'clientName', 'completed']))); // matched by name, any case
+        $this->assertCount(1, $this->getJson('/api/v1/appointments?q=coffee')->json('data'));
+
+        $this->assertTrue(collect($this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->json('data'))->firstWhere('title', 'Missed meeting')['overdue']);
+        $this->assertTrue(collect($this->getJson('/api/v1/dashboard/panels')->json('data.events'))->contains('title', 'Fund value meeting'));
+
+        // Ticked off: done everywhere; not "upcoming" on the Dashboard anymore; can be reopened.
+        $this->postJson("/api/v1/appointments/{$id}/complete")->assertOk()->assertJsonPath('data.completed', true);
+        $event = collect($this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->json('data'))->firstWhere('title', 'Fund value meeting');
+        $this->assertTrue($event['done']);
+        $this->assertArrayNotHasKey('overdue', $event);
+        $this->assertFalse(collect($this->getJson('/api/v1/dashboard/panels')->json('data.events'))->contains('title', 'Fund value meeting'));
+        $this->postJson("/api/v1/appointments/{$id}/reopen")->assertOk()->assertJsonPath('data.completed', false);
+
+        // Another advisor sees and changes none of it.
+        $this->actingAs(User::factory()->create());
+        $this->getJson('/api/v1/appointments')->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson("/api/v1/appointments/{$id}/complete")->assertNotFound();
+    }
+
     public function test_the_range_is_checked(): void
     {
         $this->actingAs(User::factory()->create());

@@ -60,6 +60,28 @@ class TaskController extends Controller
         return ApiResponse::created(TaskService::presentAppointment($this->svc($r)->createAppointment($r->all())));
     }
 
+    /** GET /appointments?q= — every appointment (Tasks & Follow-ups shows them next to the tasks). */
+    public function appointments(Request $r): JsonResponse
+    {
+        return ApiResponse::success($this->svc($r)->listAppointments($r->query()));
+    }
+
+    /** POST /appointments/{id}/complete — it took place. */
+    public function completeAppointment(Request $r, string $id): JsonResponse
+    {
+        $s = $this->svc($r);
+
+        return ApiResponse::success(TaskService::presentAppointment($s->setAppointmentDone($s->findAppointment($id), true)));
+    }
+
+    /** POST /appointments/{id}/reopen */
+    public function reopenAppointment(Request $r, string $id): JsonResponse
+    {
+        $s = $this->svc($r);
+
+        return ApiResponse::success(TaskService::presentAppointment($s->setAppointmentDone($s->findAppointment($id), false)));
+    }
+
     /** DELETE /appointments/{id} — only the advisor's own (others get 404). */
     public function destroyAppointment(Request $r, string $id): Response
     {

@@ -60,6 +60,7 @@ export const mockApi: Api = {
       }, 250),
 
     requestPasswordReset: () => simulate(() => undefined, 500),
+    resetPassword: () => simulate(() => undefined, 500),
   },
 
   search: {

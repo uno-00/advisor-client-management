@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Mail\AdvisorEmail;
 use App\Models\Client;
 use App\Models\Installment;
 use App\Models\User;
@@ -67,12 +68,16 @@ class EngagementApiTest extends TestCase
         $this->assertStringContainsString('PL-77', $anniv['body']);
 
         $this->postJson("/api/v1/email/drafts/{$draft['id']}/send")->assertStatus(409)->assertJsonPath('rule', 'BR-SAFE-02');
+        Mail::assertNothingSent(); // nothing leaves before approval
         $this->postJson("/api/v1/email/drafts/{$draft['id']}/approve")->assertNoContent();
+        Mail::assertNothingSent(); // approving does not send either
         $this->putJson("/api/v1/email/drafts/{$draft['id']}", ['subject' => 'x', 'body' => 'y'])->assertStatus(409)->assertJsonPath('rule', 'BR-EML-01');
         $this->postJson("/api/v1/email/drafts/{$draft['id']}/send")->assertNoContent();
         $this->getJson('/api/v1/email/drafts?status=sent')->assertJsonCount(1, 'data')->assertJsonPath('data.0.clientName', 'Rosa Lim');
         $this->postJson("/api/v1/email/drafts/{$draft['id']}/cancel")->assertStatus(409);
-        Mail::assertNothingSent();
+        // Exactly the approved email went out, as written, with replies going to the advisor.
+        Mail::assertSentCount(1);
+        Mail::assertSent(AdvisorEmail::class, fn (AdvisorEmail $m) => $m->subjectLine === 'Happy birthday, Rosa!' && str_contains($m->bodyText, 'Danina Roselle Matulac') && $m->hasTo($draft['to']));
     }
 
     public function test_compose_templates_reject_and_reminder_drafts(): void

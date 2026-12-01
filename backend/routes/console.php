@@ -60,7 +60,7 @@ Artisan::command('backup:verify {file? : Backup file name (default: the newest)}
     }
 
     return 1;
-})->purpose('Prove a backup restores, using a separate check database (the real data is not touched)');
+})->purpose('Prove a backup restores (loads it into a temporary database; the real data is not touched)');
 
 Artisan::command('backup:restore {file? : Backup file name} {--force : Do not ask for confirmation}', function (DatabaseBackup $backups) {
     $list = $backups->list();
@@ -96,3 +96,8 @@ Artisan::command('backup:restore {file? : Backup file name} {--force : Do not as
 
 // Once a day while the computer is on: the scheduler checks every hour and backs up when the newest backup is 20+ hours old.
 Schedule::command('backup:run --if-older-than=20')->hourly()->withoutOverlapping();
+
+// Every Sunday: prove the newest backup restores (into a temporary database; the real data is not touched).
+// A failure is written to the log (backend/storage/logs) so it is noticed.
+Schedule::command('backup:verify')->timezone('Asia/Manila')->sundays()->at('12:30')->withoutOverlapping()
+    ->onFailure(fn () => logger()->error('Weekly backup check failed: the newest backup did not restore completely. Run "php artisan backup:verify" in the backend folder.'));

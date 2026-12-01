@@ -36,6 +36,9 @@ export const liveApi: Api = {
     requestPasswordReset: async (email) => {
       await http.post('/auth/forgot-password', { email });
     },
+    resetPassword: async ({ token, email, password, passwordConfirmation }) => {
+      await http.post('/auth/reset-password', { token, email, password, password_confirmation: passwordConfirmation });
+    },
   },
 
   search: { search: (query) => get('/search', { q: query }) },

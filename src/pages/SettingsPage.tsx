@@ -359,12 +359,12 @@ function BackupSection() {
     <Card>
       <CardHeader title="Backups" subtitle="Download a copy of your data at any time." action={<Button loading={create.isPending} leftIcon={<Download className="h-4 w-4" />} onClick={backup}>Back up now</Button>} />
       <CardBody className="space-y-4">
-        <Notice>{isLiveApi ? "“Back up now” downloads your own records as a JSON file (no copy is kept on the server). Restoring a backup is not available yet, and will always ask you to confirm first." : "Demo mode: “Back up now” downloads your current (sample) data as a JSON file. Restoring a backup is available once the real database is connected, and will always ask you to confirm first."}</Notice>
+        <Notice>{isLiveApi ? "AdvisorDesk makes a full backup (all records and saved files) on this computer once a day and keeps the last 14. To restore one, run restore-backup.bat in the AdvisorDesk folder: it asks you to confirm and saves your current data first. “Back up now” also downloads a copy of your records (JSON) to keep somewhere else, such as a USB drive." : "Demo mode: “Back up now” downloads your current (sample) data as a JSON file. Restoring a backup is available once the real database is connected, and will always ask you to confirm first."}</Notice>
         <ul className="divide-y divide-line">
           {backups.map((b) => (
             <li key={b.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
               <span className="text-slate-800">{new Date(b.at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })}</span>
-              <span className="text-xs text-slate-500">{b.kind === 'manual' ? 'Manual' : 'Scheduled'} · {formatBytes(b.sizeBytes)}</span>
+              <span className="text-xs text-slate-500">{b.kind === 'manual' ? 'Downloaded copy (JSON)' : 'Full backup on this computer'} · {formatBytes(b.sizeBytes)}</span>
             </li>
           ))}
         </ul>

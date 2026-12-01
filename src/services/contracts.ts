@@ -31,6 +31,8 @@ export interface SystemStatus {
   anticipatedLapses: number;
   /** Pending tasks due today or earlier. */
   tasksDue: number;
+  /** True when an email service is set up, so approved emails are really delivered (live backend only). */
+  emailDelivery?: boolean;
 }
 
 export interface AuthApi {
@@ -40,6 +42,8 @@ export interface AuthApi {
   logout(): Promise<void>;
   /** Always resolves, whether or not the account exists (no account enumeration). */
   requestPasswordReset(email: string): Promise<void>;
+  /** Sets a new password with the token from the emailed link. 422 (field `email`) when the link is invalid or expired. */
+  resetPassword(input: { token: string; email: string; password: string; passwordConfirmation: string }): Promise<void>;
 }
 
 export interface SearchApi {

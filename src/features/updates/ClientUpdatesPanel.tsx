@@ -13,7 +13,8 @@ import { ConfirmDialog } from '@/components/feedback/ConfirmDialog';
 import { Notice } from '@/components/layout/PageParts';
 import { useToast } from '@/context/ToastContext';
 import { useClientOptions, useClientUpdates, useRemoveClientUpdate, useSaveClientUpdate, useSendClientUpdate, useSettings } from '@/features/modules/hooks';
-import { userMessage, isLiveApi } from '@/services';
+import { userMessage } from '@/services';
+import { useEmailDelivery } from '@/hooks/useSystemStatus';
 import { formatBytes } from '@/lib/files';
 import { toFieldErrors } from '@/lib/formErrors';
 import { renderTemplate } from '@/lib/templates';
@@ -61,6 +62,7 @@ function UpdatePreview({ subject, body, image, firstName, advisor }: { subject: 
 
 export function ClientUpdatesPanel() {
   const toast = useToast();
+  const delivery = useEmailDelivery();
   const { data: updates = [], isPending } = useClientUpdates();
   const { data: settings } = useSettings();
   const remove = useRemoveClientUpdate();
@@ -90,7 +92,7 @@ export function ClientUpdatesPanel() {
         <p className="text-sm text-slate-600">Send one message with a picture to many clients at once: fund value updates, greetings and announcements.</p>
         <Button variant="gold" leftIcon={<Megaphone className="h-4 w-4" />} onClick={() => setComposing('new')}>New update</Button>
       </div>
-      <Notice>{isLiveApi ? "Your updates and pictures are saved. “Send” marks the update as sent to the chosen clients, but no email is delivered yet: the email service is connected in a later phase." : "Demo mode: “Send” marks the update as sent. No email actually leaves this computer until the real email service is connected."}</Notice>
+      <Notice>{delivery === 'on' ? 'Each chosen client gets their own email from your account, with the picture attached. Replies come back to you.' : delivery === 'off' ? 'Your updates and pictures are saved. No email service is set up yet, so “Send” only marks the update as sent.' : 'Demo mode: “Send” marks the update as sent. No email actually leaves this computer until the real email service is connected.'}</Notice>
 
       {isPending ? (
         <Skeleton className="h-40 w-full" />
@@ -150,7 +152,7 @@ export function ClientUpdatesPanel() {
         title={`Send to ${confirmSend?.recipientIds.length ?? 0} ${confirmSend?.recipientIds.length === 1 ? 'client' : 'clients'}?`}
         confirmLabel="Send update"
         loading={send.isPending}
-        consequences={[`“${confirmSend?.subject ?? ''}”${confirmSend?.image ? ' with a picture' : ''}.`, 'Each client gets their own email with their first name filled in.', isLiveApi ? 'The update is marked as sent. No email is delivered until the email service is connected.' : 'Demo mode: the update is marked as sent; nothing actually leaves this computer.']}
+        consequences={[`“${confirmSend?.subject ?? ''}”${confirmSend?.image ? ' with a picture' : ''}.`, 'Each client gets their own email with their first name filled in.', delivery === 'on' ? 'The emails are sent now and cannot be recalled.' : delivery === 'off' ? 'No email service is set up yet: the update is only marked as sent.' : 'Demo mode: the update is marked as sent; nothing actually leaves this computer.']}
         onConfirm={() => { if (confirmSend) doSend(confirmSend); }}
       />
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} title="Delete this draft?" tone="danger" confirmLabel="Delete" loading={remove.isPending} consequences={['The draft is removed. Nothing was sent.']} onConfirm={() => remove.mutate(deleting!.id, { onSuccess: () => { setDeleting(null); toast({ kind: 'info', title: 'Draft deleted' }); } })} />

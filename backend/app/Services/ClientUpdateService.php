@@ -3,12 +3,14 @@
 namespace App\Services;
 
 use App\Exceptions\BusinessRuleException;
+use App\Mail\AdvisorEmail;
 use App\Models\Client;
 use App\Models\ClientUpdate;
 use App\Models\User;
 use App\Support\Errors;
 use App\Support\Uploads;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -173,11 +175,33 @@ final class ClientUpdateService
             throw new BusinessRuleException('BR-SAFE-02', 'Confirm before sending an update to your clients.');
         }
         $this->validate(['subject' => $u->subject, 'body' => $u->body, 'recipientIds' => $u->recipients->pluck('id')->all(), 'image' => $u->image_path ? ['url' => self::imageUrl($u)] : null], true, $u);
+        // One email per client, personalised ({{first_name}}, {{advisor_name}}), with the picture attached.
+        $image = $u->image_path ? ['path' => $u->image_path, 'name' => (string) $u->image_name, 'mime' => (string) $u->image_mime] : null;
+        $sent = 0;
+        $failed = [];
+        foreach ($u->recipients as $client) {
+            if (! $client->email || ! filter_var($client->email, FILTER_VALIDATE_EMAIL)) {
+                $failed[] = ClientService::fullName($client).' (no email address)';
+
+                continue;
+            }
+            $vars = ['first_name' => $client->first_name, 'advisor_name' => $this->user->name];
+            $fill = fn (string $t) => preg_replace_callback('/{{\s*([a-z_]+)\s*}}/', fn ($m) => $vars[$m[1]] ?? $m[0], $t);
+            try {
+                Mail::to($client->email)->send(new AdvisorEmail($this->user, $fill($u->subject), $fill($u->body), $image));
+                $u->recipients()->updateExistingPivot($client->id, ['sent_at' => now()]);
+                $sent++;
+            } catch (\Throwable $e) {
+                report($e);
+                $failed[] = ClientService::fullName($client);
+            }
+        }
+        if ($sent === 0) {
+            throw new BusinessRuleException('BR-EML-02', 'The update could not be sent to anyone'.($failed ? ': '.implode(', ', $failed) : '').'. Check the email settings and try again.', 502, ['failed' => $failed], 'email_failed');
+        }
         $u->update(['status' => 'sent', 'sent_at' => now()]);
-        $u->recipients()->newPivotStatement()->where('client_update_id', $u->id)->update(['sent_at' => now()]);
-        $n = $u->recipients->count();
-        ActivityFeed::push($this->user, 'email', "Update “{$u->subject}” sent to {$n} ".($n === 1 ? 'client' : 'clients'));
-        $this->audit->log('Sent client update (not delivered — email delivery not configured yet)', "{$u->subject} · {$n} recipients", $this->user);
+        ActivityFeed::push($this->user, 'email', "Update “{$u->subject}” sent to {$sent} ".($sent === 1 ? 'client' : 'clients').($failed ? ' (not sent to: '.implode(', ', $failed).')' : ''));
+        $this->audit->log(AdvisorEmail::deliveryConfigured() ? 'Sent client update' : 'Sent client update (recorded only — no email service is set up)', "{$u->subject} · {$sent} recipients", $this->user);
 
         return $u;
     }

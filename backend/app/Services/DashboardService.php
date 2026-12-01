@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\AdvisorEmail;
 use App\Models\Client;
 use App\Models\Installment;
 use App\Models\Opportunity;
@@ -258,6 +259,8 @@ final class DashboardService
             'pendingApprovals' => $this->d->pendingDrafts()->count(),
             'anticipatedLapses' => $this->anticipatedLapseCount(),
             'tasksDue' => $this->tasksDueCount(),
+            // false while no email service is set up (MAIL_MAILER=log): "Send" then only records the email.
+            'emailDelivery' => AdvisorEmail::deliveryConfigured(),
         ];
     }
 

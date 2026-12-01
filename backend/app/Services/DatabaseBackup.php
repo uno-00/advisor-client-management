@@ -46,7 +46,8 @@ class DatabaseBackup
     }
 
     /** Runs a MySQL client tool with the app's credentials; the password goes in MYSQL_PWD, not the command line. */
-    private function run(array $args, $input = null): void
+    /** Returns the tool's output. No temporary files: on Windows, deleted files can come back (antivirus). */
+    private function run(array $args, $input = null): string
     {
         $c = $this->conn();
         $p = new Process($args, null, ['MYSQL_PWD' => (string) $c['password']], $input, 600);
@@ -54,6 +55,8 @@ class DatabaseBackup
         if (! $p->isSuccessful()) {
             throw new RuntimeException(trim($p->getErrorOutput()) ?: 'The MySQL tool failed.');
         }
+
+        return $p->getOutput();
     }
 
     private function connArgs(): array
@@ -78,36 +81,33 @@ class DatabaseBackup
         $c = $this->conn();
         $this->disk()->makeDirectory(self::DIR);
         $dir = $this->disk()->path(self::DIR);
-        $sql = $dir.DIRECTORY_SEPARATOR.'tmp-'.Str::uuid().'.sql';
         $name = 'advisordesk-'.now('Asia/Manila')->format('Y-m-d-His').($label === 'before-restore' ? '-before-restore' : '').'.zip';
         $zipPath = $dir.DIRECTORY_SEPARATOR.$name;
 
-        try {
-            $this->run([$this->tool('mysqldump'), ...$this->connArgs(), '--single-transaction', '--quick', '--no-tablespaces', '--skip-comments', '--result-file='.$sql, $c['database']]);
+        $sql = $this->run([$this->tool('mysqldump'), ...$this->connArgs(), '--single-transaction', '--quick', '--no-tablespaces', '--skip-comments', $c['database']]);
 
-            $zip = new ZipArchive;
-            if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-                throw new RuntimeException('Could not create the backup file.');
+        $zip = new ZipArchive;
+        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            throw new RuntimeException('Could not create the backup file.');
+        }
+        $zip->addFromString('database.sql', $sql);
+        $files = 0;
+        foreach (self::FILE_DIRS as $d) {
+            foreach ($this->disk()->allFiles($d) as $f) {
+                $zip->addFile($this->disk()->path($f), 'files/'.$f);
+                $files++;
             }
-            $zip->addFile($sql, 'database.sql');
-            $files = 0;
-            foreach (self::FILE_DIRS as $d) {
-                foreach ($this->disk()->allFiles($d) as $f) {
-                    $zip->addFile($this->disk()->path($f), 'files/'.$f);
-                    $files++;
-                }
-            }
-            $zip->addFromString('manifest.json', json_encode([
-                'app' => 'AdvisorDesk',
-                'createdAt' => now()->toIso8601String(),
-                'label' => $label,
-                'database' => $c['database'],
-                'rows' => $this->counts(),
-                'files' => $files,
-            ], JSON_PRETTY_PRINT));
-            $zip->close();
-        } finally {
-            @unlink($sql);
+        }
+        $zip->addFromString('manifest.json', json_encode([
+            'app' => 'AdvisorDesk',
+            'createdAt' => now()->toIso8601String(),
+            'label' => $label,
+            'database' => $c['database'],
+            'rows' => $this->counts(),
+            'files' => $files,
+        ], JSON_PRETTY_PRINT));
+        if (! $zip->close()) {
+            throw new RuntimeException('Could not write the backup file.');
         }
 
         $this->prune();
@@ -138,6 +138,12 @@ class DatabaseBackup
     {
         foreach (array_slice($this->list(), max(1, (int) config('backup.keep'))) as $old) {
             $this->disk()->delete(self::DIR.'/'.$old['name']);
+        }
+        // Working files left by an interrupted run (older than an hour).
+        foreach (glob($this->disk()->path(self::DIR).DIRECTORY_SEPARATOR.'tmp-*.sql') ?: [] as $tmp) {
+            if (filemtime($tmp) < time() - 3600) {
+                @unlink($tmp);
+            }
         }
     }
 
@@ -187,68 +193,53 @@ class DatabaseBackup
         return $m;
     }
 
-    /** Loads a backup's database.sql into $database (the real one for a restore, the check database for verify). */
+    /** Loads a backup's database.sql into $database (always a fresh staging database, never the real one). */
     private function loadSql(ZipArchive $zip, string $database): void
     {
-        $tmp = $this->disk()->path(self::DIR).DIRECTORY_SEPARATOR.'tmp-'.Str::uuid().'.sql';
-        file_put_contents($tmp, $zip->getStream('database.sql'));
-        $in = fopen($tmp, 'rb');
+        $this->run([$this->tool('mysql'), ...$this->connArgs(), $database], (string) $zip->getFromName('database.sql'));
+    }
+
+    /**
+     * A new, uniquely named working database (advisordesk_<purpose>_<time>_<random>). Unique names matter on
+     * Windows: InnoDB sometimes cannot delete a dropped table's file (antivirus), and re-using a name would then fail.
+     */
+    private function newWorkDatabase(string $purpose): string
+    {
+        $name = (string) config('backup.work_prefix', 'advisordesk_').$purpose.'_'.now()->format('YmdHis').'_'.Str::lower(Str::random(4));
+        DB::statement("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+        return $name;
+    }
+
+    /** Best effort: a working database that cannot be removed (locked file) is harmless and holds no live data. */
+    private function dropWorkDatabase(string $name): void
+    {
+        if (! str_starts_with($name, (string) config('backup.work_prefix', 'advisordesk_')) || $name === $this->conn()['database']) {
+            return; // never the real database
+        }
         try {
-            $this->run([$this->tool('mysql'), ...$this->connArgs(), $database], $in);
-        } finally {
-            fclose($in);
-            @unlink($tmp);
+            DB::statement("DROP DATABASE IF EXISTS `{$name}`");
+        } catch (\Throwable) {
+            // left behind; nothing live is in it
         }
     }
 
-    /**
-     * Replaces ALL current data with the backup. Saves a "before-restore" backup of the current data first,
-     * so a restore can itself be undone. Returns that safety backup's name.
-     */
-    public function restore(string $name): string
+    private function tables(string $database): array
     {
-        $zip = $this->open($name);
-        $safety = $this->create('before-restore');
-
-        $this->loadSql($zip, $this->conn()['database']);
-        DB::purge();
-
-        foreach (self::FILE_DIRS as $d) {
-            $this->disk()->deleteDirectory($d);
-        }
-        for ($i = 0; $i < $zip->numFiles; $i++) {
-            $entry = $zip->getNameIndex($i);
-            if (str_starts_with($entry, 'files/') && ! str_ends_with($entry, '/') && ! str_contains($entry, '..')) {
-                $this->disk()->put(substr($entry, 6), $zip->getFromIndex($i));
-            }
-        }
-        $zip->close();
-        $this->syncRecords();
-
-        return $safety;
+        return collect(DB::select('SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ? AND table_type = ?', [$database, 'BASE TABLE']))->pluck('t')->all();
     }
 
-    /**
-     * Proves a backup restores: loads it into the scratch check database (never the real one), compares every
-     * table's row count with the counts saved in the backup, then empties the check database again.
-     *
-     * @return array{ok: bool, tables: int, rows: int, mismatches: array<string, array{expected: int, restored: int}>}
-     */
-    public function verify(string $name): array
+    /** Loads a backup into a new staging database and compares every table's rows with the backup's manifest. */
+    private function stage(ZipArchive $zip): array
     {
-        $check = (string) config('backup.check_database');
-        if ($check === '' || $check === $this->conn()['database']) {
-            throw new RuntimeException('The check database must be a separate database.');
-        }
-        $zip = $this->open($name);
         $expected = (json_decode((string) $zip->getFromName('manifest.json'), true) ?: [])['rows'] ?? [];
-        $this->dropTables($check);
+        $staging = $this->newWorkDatabase('restore');
         try {
-            $this->loadSql($zip, $check);
-            $restored = $this->counts($check);
-        } finally {
-            $zip->close();
-            $this->dropTables($check);
+            $this->loadSql($zip, $staging);
+            $restored = $this->counts($staging);
+        } catch (\Throwable $e) {
+            $this->dropWorkDatabase($staging);
+            throw $e;
         }
         $mismatches = [];
         foreach ($expected as $table => $n) {
@@ -257,22 +248,85 @@ class DatabaseBackup
             }
         }
 
-        return ['ok' => $mismatches === [] && $expected !== [], 'tables' => count($expected), 'rows' => array_sum($expected), 'mismatches' => $mismatches];
+        return ['database' => $staging, 'ok' => $mismatches === [] && $expected !== [], 'tables' => count($expected), 'rows' => array_sum($expected), 'mismatches' => $mismatches];
     }
 
-    private function dropTables(string $database): void
+    /**
+     * Proves a backup restores: loads it into a new staging database (the real data is not touched), compares
+     * every table's row count with the counts saved in the backup, then removes the staging database.
+     *
+     * @return array{ok: bool, tables: int, rows: int, mismatches: array<string, array{expected: int, restored: int}>}
+     */
+    public function verify(string $name): array
     {
-        $tables = collect(DB::select('SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ?', [$database]))->pluck('t');
-        if ($tables->isEmpty()) {
-            return;
-        }
-        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        $zip = $this->open($name);
         try {
-            foreach ($tables as $t) {
-                DB::statement("DROP TABLE IF EXISTS `{$database}`.`{$t}`");
+            $r = $this->stage($zip);
+        } finally {
+            $zip->close();
+        }
+        $this->dropWorkDatabase($r['database']);
+        unset($r['database']);
+
+        return $r;
+    }
+
+    /**
+     * Replaces ALL current data with the backup, without dropping a single live table:
+     *  1. the backup is loaded into a new staging database and checked row by row against its manifest
+     *     (if anything is off, the real data is never touched);
+     *  2. a "before-restore" backup of the current data is saved;
+     *  3. one atomic RENAME TABLE moves the current tables out and the restored tables in (all or nothing);
+     *  4. the stored files are replaced by the backup's files.
+     * Returns the safety backup's name, which restores the data as it was before.
+     */
+    public function restore(string $name): string
+    {
+        $live = $this->conn()['database'];
+        $zip = $this->open($name);
+        try {
+            $staged = $this->stage($zip);
+            if (! $staged['ok']) {
+                $this->dropWorkDatabase($staged['database']);
+                throw new RuntimeException("{$name} did not load completely, so nothing was changed.");
+            }
+            $safety = $this->create('before-restore');
+
+            $old = $this->newWorkDatabase('old');
+            $incoming = $this->tables($staged['database']);
+            $current = $this->tables($live);
+            $moves = [];
+            foreach (array_intersect($current, $incoming) as $t) {
+                $moves[] = "`{$live}`.`{$t}` TO `{$old}`.`{$t}`";
+            }
+            foreach ($incoming as $t) {
+                $moves[] = "`{$staged['database']}`.`{$t}` TO `{$live}`.`{$t}`";
+            }
+            // Tables that exist now but not in the backup (newer features) stay as they are.
+            DB::statement('SET FOREIGN_KEY_CHECKS=0');
+            try {
+                DB::statement('RENAME TABLE '.implode(', ', $moves));
+            } finally {
+                DB::statement('SET FOREIGN_KEY_CHECKS=1');
+            }
+            DB::purge();
+
+            foreach (self::FILE_DIRS as $d) {
+                $this->disk()->deleteDirectory($d);
+            }
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entry = $zip->getNameIndex($i);
+                if (str_starts_with($entry, 'files/') && ! str_ends_with($entry, '/') && ! str_contains($entry, '..')) {
+                    $this->disk()->put(substr($entry, 6), $zip->getFromIndex($i));
+                }
             }
         } finally {
-            DB::statement('SET FOREIGN_KEY_CHECKS=1');
+            $zip->close();
         }
+        $this->dropWorkDatabase($staged['database']);
+        $this->dropWorkDatabase($old);
+        $this->syncRecords();
+
+        return $safety;
     }
 }

@@ -52,3 +52,16 @@ export const forgotPasswordSchema = z.object({
   email: z.string().trim().min(1, 'Email is required').email('Enter a valid email address'),
 });
 export type ForgotPasswordValues = z.infer<typeof forgotPasswordSchema>;
+
+/** Same policy as the server (PasswordRules): at least 10 characters with letters and numbers. */
+export const resetPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(10, 'Use at least 10 characters')
+      .regex(/[A-Za-z]/, 'Include at least one letter')
+      .regex(/[0-9]/, 'Include at least one number'),
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, { path: ['confirm'], message: 'The passwords do not match' });
+export type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;

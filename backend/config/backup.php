@@ -8,6 +8,7 @@ return [
     // How many backup files to keep (oldest are removed first).
     'keep' => (int) env('BACKUP_KEEP', 14),
 
-    // Scratch database used only by `php artisan backup:verify` to prove a backup restores; never the real one.
-    'check_database' => env('BACKUP_CHECK_DATABASE', 'advisordesk_check'),
+    // Name prefix of the temporary databases a restore / verify loads a backup into (never the real database).
+    // The app's MySQL user has rights on databases starting with this prefix.
+    'work_prefix' => 'advisordesk_',
 ];

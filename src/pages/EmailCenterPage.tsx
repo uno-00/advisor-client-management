@@ -19,7 +19,8 @@ import { useToast } from '@/context/ToastContext';
 import { useApproveDraft, useCancelDraft, useClientOptions, useCompose, useDrafts, useRejectDraft, useRemoveTemplate, useSaveTemplate, useSendDraft, useSettings, useTemplates, useUpdateDraft } from '@/features/modules/hooks';
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import { useUrlFilters } from '@/hooks/useUrlFilters';
-import { userMessage, isLiveApi } from '@/services';
+import { useEmailDelivery } from '@/hooks/useSystemStatus';
+import { userMessage } from '@/services';
 import { toFieldErrors } from '@/lib/formErrors';
 import { dayOffset } from '@/lib/manila';
 import { TEMPLATE_VARS, renderTemplate, unknownPlaceholders } from '@/lib/templates';
@@ -35,6 +36,7 @@ export const CATEGORY_LABEL: Record<TemplateCategory, string> = { birthday: 'Bir
 
 export default function EmailCenterPage() {
   const toast = useToast();
+  const delivery = useEmailDelivery();
   const { filters, setFilters, reset } = useUrlFilters(DEFAULTS);
   const tab = filters.tab as Tab;
   const { data: all = [], isPending, isError, refetch } = useDrafts({ status: 'all', q: filters.q });
@@ -78,7 +80,7 @@ export default function EmailCenterPage() {
         <StatTile label="Sent" value={groups.sent.length} tone="success" />
         <StatTile label="Rejected / cancelled" value={groups.closed.length} />
       </StatRow>
-      <Notice>{isLiveApi ? "“Send” marks an approved email as sent in your records. No email is delivered yet: the email service is connected in a later phase, and it will still only send what you approve." : "Demo mode: “Send” only marks the email as sent. No email actually leaves this computer until the real email service is connected and you approve it."}</Notice>
+      <Notice>{delivery === 'on' ? 'Approved emails are sent from your email account, and replies come back to you. Nothing is sent without your approval.' : delivery === 'off' ? 'No email service is set up yet, so “Send” only marks an approved email as sent in your records. Nothing is sent without your approval.' : 'Demo mode: “Send” only marks the email as sent. No email actually leaves this computer until the real email service is connected and you approve it.'}</Notice>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <SegmentTabs<Tab>
@@ -143,6 +145,7 @@ export default function EmailCenterPage() {
 /* ------------------------------ Draft review ------------------------------ */
 function DraftModal({ draft, onClose }: { draft: DraftRow | null; onClose: () => void }) {
   const toast = useToast();
+  const delivery = useEmailDelivery();
   const update = useUpdateDraft();
   const approve = useApproveDraft();
   const reject = useRejectDraft();
@@ -231,7 +234,7 @@ function DraftModal({ draft, onClose }: { draft: DraftRow | null; onClose: () =>
         )}
       </div>
       <QuickFormModal open={rejecting} onClose={() => setRejecting(false)} title="Reject this email" submitLabel="Reject" danger fields={[{ name: 'reason', label: 'Reason', type: 'text', maxLength: 200, hint: 'Optional' }]} onSubmit={(v) => reject.mutateAsync({ id: draft.id, reason: v.reason }).then(ok('Email rejected'))} />
-      <ConfirmDialog open={confirmSend} onClose={() => setConfirmSend(false)} title={`Send to ${draft.clientName}?`} confirmLabel="Send" loading={send.isPending} consequences={[`To: ${draft.to}`, isLiveApi ? 'The email is marked as sent. It is not delivered until the email service is connected.' : 'Demo mode: the email is marked as sent; nothing actually leaves this computer.']} onConfirm={() => send.mutate(draft.id, { onSuccess: () => { setConfirmSend(false); ok('Marked as sent')(); }, onError: (e) => { setConfirmSend(false); fail(e); } })} />
+      <ConfirmDialog open={confirmSend} onClose={() => setConfirmSend(false)} title={`Send to ${draft.clientName}?`} confirmLabel="Send" loading={send.isPending} consequences={[`To: ${draft.to}`, delivery === 'on' ? 'The email is sent now and cannot be recalled.' : delivery === 'off' ? 'No email service is set up yet: the email is only marked as sent.' : 'Demo mode: the email is marked as sent; nothing actually leaves this computer.']} onConfirm={() => send.mutate(draft.id, { onSuccess: () => { setConfirmSend(false); ok(delivery === 'on' ? 'Email sent' : 'Marked as sent')(); }, onError: (e) => { setConfirmSend(false); fail(e); } })} />
     </Modal>
   );
 }

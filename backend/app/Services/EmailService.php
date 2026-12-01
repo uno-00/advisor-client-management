@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\BusinessRuleException;
+use App\Mail\AdvisorEmail;
 use App\Models\Client;
 use App\Models\EmailMessage;
 use App\Models\EmailTemplate;
@@ -15,6 +16,7 @@ use App\Support\Premiums;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * Email Center (port of src/services/adapters/mock/emailCenter.ts). Nothing is sent without the advisor's approval
@@ -329,12 +331,23 @@ final class EmailService
         if ($d->status !== 'approved') {
             throw new BusinessRuleException('BR-SAFE-02', 'An email can only be sent after you have approved it.');
         }
+        if (! filter_var($d->to_email, FILTER_VALIDATE_EMAIL)) {
+            Errors::fail('to', 'This email has no valid recipient address. Edit the draft first.');
+        }
+        // Delivered through the configured mail service. If it fails, the email stays approved (nothing is
+        // marked as sent) so it can be sent again once the problem is fixed.
+        try {
+            Mail::to($d->to_email)->send(new AdvisorEmail($this->user, $d->subject, (string) $d->body));
+        } catch (\Throwable $e) {
+            report($e);
+            throw new BusinessRuleException('BR-EML-02', 'The email could not be sent. Check the email settings and your internet connection, then try again.', 502, null, 'email_failed');
+        }
         $d->update(['status' => 'sent', 'sent_at' => now()]);
         if ($d->client) {
             $d->client->update(['last_contacted_at' => Manila::today()]);
         }
         ActivityFeed::push($this->user, 'email', 'Email sent to '.($d->client ? ClientService::fullName($d->client) : 'client').": {$d->subject}", $d->client_id);
-        $this->audit->log('Sent email (not delivered — email delivery not configured yet)', $d->subject, $this->user);
+        $this->audit->log(AdvisorEmail::deliveryConfigured() ? 'Sent email' : 'Sent email (recorded only — no email service is set up)', $d->subject, $this->user);
     }
 
     /** Prepares a premium-reminder draft (never sends). One pending reminder per installment (BR-DUP-01). */

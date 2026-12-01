@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Support\Errors;
 use App\Support\Manila;
 use App\Support\Premiums;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -107,7 +108,8 @@ final class EmailService
             'kind' => $d->kind,
             'body' => $d->body,
             'templateId' => $d->template_id ? (string) $d->template_id : null,
-            'scheduledFor' => $d->scheduled_for?->toDateString(),
+            // Send-at moment in Manila time, e.g. 2026-12-05T15:30.
+            'scheduledFor' => $d->scheduled_for?->copy()->setTimezone('Asia/Manila')->format('Y-m-d\TH:i'),
             'sentAt' => $d->sent_at?->toIso8601String(),
             'relatedKey' => $d->related_key,
             'rejectedReason' => $d->rejected_reason,
@@ -234,14 +236,7 @@ final class EmailService
         } elseif (count($ids) > 50) {
             $e->add('clientIds', 'Choose at most 50 recipients at a time.');
         }
-        $sched = $in['scheduledFor'] ?? null;
-        if ($sched) {
-            if (! Manila::isValidDate($sched)) {
-                $e->add('scheduledFor', 'Enter a valid date.');
-            } elseif (Manila::daysFromToday($sched) < 0) {
-                $e->add('scheduledFor', 'Choose today or a future date.');
-            }
-        }
+        $sched = ($in['scheduledFor'] ?? null) ? self::scheduleMoment($in['scheduledFor'], $e) : null;
         $found = Client::ownedBy($this->user)->whereIn('id', $ids)->get()->keyBy(fn ($c) => (string) $c->id);
         $recipients = collect($ids)->map(fn ($id) => $found->get($id));
         if (! $e->has('clientIds')) {
@@ -287,6 +282,27 @@ final class EmailService
         $d->update(['subject' => trim($in['subject']), 'body' => $in['body']]);
     }
 
+    /**
+     * The send-at moment (date and time, Manila) as stored: in the app's timezone (UTC). Adds a field error when it
+     * is not a valid date/time or has already passed. A date without a time means 8:00 AM.
+     */
+    private static function scheduleMoment(mixed $value, Errors $e): ?CarbonImmutable
+    {
+        $at = Manila::parseScheduleAt(is_string($value) ? $value : null);
+        if (! $at) {
+            $e->add('scheduledFor', 'Enter a valid date and time.');
+
+            return null;
+        }
+        if ($at->lessThan(now()->subMinute())) {
+            $e->add('scheduledFor', 'Choose a date and time that has not passed yet.');
+
+            return null;
+        }
+
+        return $at->setTimezone(config('app.timezone'));
+    }
+
     public function approve(EmailMessage $d, ?string $scheduledFor): void
     {
         $this->needsPending($d);
@@ -294,13 +310,10 @@ final class EmailService
             Errors::fail('to', 'This client has no email address.');
         }
         if ($scheduledFor) {
-            if (! Manila::isValidDate($scheduledFor)) {
-                Errors::fail('scheduledFor', 'Enter a valid date.');
-            }
-            if (Manila::daysFromToday($scheduledFor) < 0) {
-                Errors::fail('scheduledFor', 'Choose today or a future date.');
-            }
-            $d->scheduled_for = $scheduledFor;
+            $e = new Errors;
+            $at = self::scheduleMoment($scheduledFor, $e);
+            $e->throwIfAny();
+            $d->scheduled_for = $at;
         }
         $d->status = 'approved';
         $d->approved_at = now();

@@ -22,9 +22,9 @@ import { useUrlFilters } from '@/hooks/useUrlFilters';
 import { useEmailDelivery } from '@/hooks/useSystemStatus';
 import { userMessage } from '@/services';
 import { toFieldErrors } from '@/lib/formErrors';
-import { dayOffset } from '@/lib/manila';
+import { formatScheduleAt, nowManilaMinute } from '@/lib/manila';
 import { TEMPLATE_VARS, renderTemplate, unknownPlaceholders } from '@/lib/templates';
-import { cn, formatDate, timeAgo } from '@/lib/utils';
+import { cn, timeAgo } from '@/lib/utils';
 import type { EmailDraft } from '@/types/domain';
 import type { DraftRow, EmailTemplate, TemplateCategory } from '@/types/modules';
 
@@ -125,7 +125,7 @@ export default function EmailCenterPage() {
                       <p className="truncate text-sm font-medium text-slate-900">{d.subject}</p>
                       <p className="truncate text-xs text-slate-500">To {d.clientName} &lt;{d.to || 'no email'}&gt; · {d.kind ? CATEGORY_LABEL[d.kind] : 'General'} · {d.source === 'automation' ? 'Prepared automatically' : 'Prepared by you'}</p>
                     </button>
-                    {d.scheduledFor && d.status === 'approved' && <Badge tone="navy" icon={<Clock className="h-3 w-3" />}>{formatDate(d.scheduledFor.slice(0, 10), { month: 'short', day: 'numeric' })}</Badge>}
+                    {d.scheduledFor && d.status === 'approved' && <Badge tone="navy" icon={<Clock className="h-3 w-3" />}>{formatScheduleAt(d.scheduledFor, false)}</Badge>}
                     <StatusBadge tone={STATUS_TONE[d.status]} label={STATUS_LABEL[d.status]} />
                     <span className="hidden w-24 shrink-0 text-right text-xs text-slate-500 sm:block">{timeAgo(d.sentAt ?? d.createdAt)}</span>
                   </li>
@@ -178,7 +178,7 @@ function DraftModal({ draft, onClose }: { draft: DraftRow | null; onClose: () =>
     try {
       if (dirty) await update.mutateAsync({ id: draft.id, subject, body });
       await approve.mutateAsync({ id: draft.id, scheduledFor: schedule || undefined });
-      ok('Approved', schedule ? `Scheduled for ${formatDate(schedule)}` : 'Send it from the Approved folder when ready.')();
+      ok('Approved', schedule ? `It will be sent on ${formatScheduleAt(schedule)}.` : 'Send it from the Approved folder when ready.')();
     } catch (e) {
       fail(e);
     }
@@ -214,7 +214,7 @@ function DraftModal({ draft, onClose }: { draft: DraftRow | null; onClose: () =>
           <StatusBadge tone={STATUS_TONE[draft.status]} label={STATUS_LABEL[draft.status]} />
           <span>Created {timeAgo(draft.createdAt)}</span>
           {draft.sentAt && <span>· Sent {timeAgo(draft.sentAt)}</span>}
-          {draft.scheduledFor && <span>· Scheduled for {formatDate(draft.scheduledFor.slice(0, 10))}</span>}
+          {draft.scheduledFor && <span>· {draft.status === 'sent' ? 'Was scheduled for' : 'Sends on'} {formatScheduleAt(draft.scheduledFor)}</span>}
           {draft.rejectedReason && <span>· Reason: {draft.rejectedReason}</span>}
           <Link to={`/clients/${draft.clientId}`} className="ml-auto font-medium text-navy-700 hover:underline" onClick={onClose}>Open client</Link>
         </div>
@@ -222,8 +222,8 @@ function DraftModal({ draft, onClose }: { draft: DraftRow | null; onClose: () =>
           <>
             <Field label="Subject" htmlFor="dr-subject"><Input id="dr-subject" maxLength={150} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
             <Field label="Message" htmlFor="dr-body"><Textarea id="dr-body" rows={9} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
-            <Field label="Send on (optional)" htmlFor="dr-schedule" hint="Leave empty to send manually from the Approved folder.">
-              <Input id="dr-schedule" type="date" min={dayOffset(0)} value={schedule} onChange={(e) => setSchedule(e.target.value)} />
+            <Field label="Send on (optional)" htmlFor="dr-schedule" hint="Date and time (Philippine time). After you approve, it is sent automatically at that moment. Leave empty to send it yourself from the Approved folder.">
+              <Input id="dr-schedule" type="datetime-local" min={nowManilaMinute()} value={schedule} onChange={(e) => setSchedule(e.target.value)} />
             </Field>
           </>
         ) : (
@@ -354,8 +354,8 @@ function ComposeDrawer({ open, onClose }: { open: boolean; onClose: () => void }
         <div className="flex flex-wrap gap-1.5" aria-label="Insert placeholder">
           {TEMPLATE_VARS.map((v) => <button key={v} type="button" className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700 hover:bg-slate-200 cursor-pointer" onClick={() => setBody((b) => `${b}{{${v}}}`)}>{`{{${v}}}`}</button>)}
         </div>
-        <Field label="Send on (optional)" htmlFor="cp-schedule" hint="Saved with the draft; you still approve each email.">
-          <Input id="cp-schedule" type="date" min={dayOffset(0)} value={scheduledFor} onChange={(e) => setScheduledFor(e.target.value)} />
+        <Field label="Send on (optional)" htmlFor="cp-schedule" hint="Date and time (Philippine time). Saved with the draft; once you approve it, it is sent automatically at that moment.">
+          <Input id="cp-schedule" type="datetime-local" min={nowManilaMinute()} value={scheduledFor} onChange={(e) => setScheduledFor(e.target.value)} />
         </Field>
         {(subject || body) && (
           <div>

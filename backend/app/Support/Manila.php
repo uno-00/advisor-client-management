@@ -29,6 +29,26 @@ final class Manila
         return checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
     }
 
+    /**
+     * A send-at moment typed in Manila time: "Y-m-d\TH:i" (from the app's date-and-time field), "Y-m-d H:i", or a
+     * bare "Y-m-d" (treated as 8:00 AM). Returns the moment (Manila), or null when it is not a valid date/time.
+     */
+    public static function parseScheduleAt(?string $value): ?CarbonImmutable
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+        $value = trim($value);
+        if (self::isValidDate($value)) {
+            $value .= 'T08:00';
+        }
+        if (! preg_match('/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?$/', $value, $m) || ! self::isValidDate($m[1]) || (int) $m[2] > 23 || (int) $m[3] > 59) {
+            return null;
+        }
+
+        return CarbonImmutable::createFromFormat('Y-m-d H:i', "{$m[1]} {$m[2]}:{$m[3]}", 'Asia/Manila');
+    }
+
     public static function addDays(string $iso, int $days): string
     {
         return self::d($iso)->addDays($days)->toDateString();

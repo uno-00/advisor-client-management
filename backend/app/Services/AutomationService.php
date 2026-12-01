@@ -276,18 +276,48 @@ class AutomationService
     /** Emails the advisor approved and scheduled are sent on their date (they were approved: BR-SAFE-02 holds). */
     private function sendScheduled(): void
     {
-        $due = EmailMessage::ownedBy($this->user)->with('client')->where('status', 'approved')->whereNotNull('scheduled_for')
-            ->whereDate('scheduled_for', '<=', Manila::today())->get();
+        $r = $this->sendDueEmails();
+        $this->counts['sent'] += $r['sent'];
+        array_push($this->notes, ...$r['notes']);
+    }
+
+    /**
+     * Sends the approved emails whose send-at date and time has come (runs every minute, and in every automation run).
+     * A per-email lock and a fresh status check make sure an email is never sent twice, even when two runs overlap.
+     * A failed send leaves the email approved; it is tried again on the next run.
+     *
+     * @return array{sent: int, notes: array<int, string>}
+     */
+    public function sendDueEmails(): array
+    {
+        $out = ['sent' => 0, 'notes' => []];
+        if ($this->user->settingsOrDefault()->automation_paused) {
+            return $out;
+        }
+        $due = EmailMessage::ownedBy($this->user)->where('status', 'approved')->whereNotNull('scheduled_for')
+            ->where('scheduled_for', '<=', now())->orderBy('scheduled_for')->pluck('id');
         $email = new EmailService($this->user, app(AuditLogger::class));
-        foreach ($due as $d) {
+        foreach ($due as $id) {
+            $lock = Cache::lock("email-send:{$id}", 300);
+            if (! $lock->get()) {
+                continue; // another run is sending it right now
+            }
             try {
+                $d = EmailMessage::query()->with('client')->find($id);
+                if (! $d || $d->status !== 'approved') {
+                    continue;
+                }
                 $email->send($d);
                 $this->claim('scheduled_send', "sent:{$d->id}", 'sent');
-                $this->counts['sent']++;
+                $out['sent']++;
             } catch (Throwable $e) {
-                $this->notes[] = "Could not send “{$d->subject}”: ".$e->getMessage(); // stays approved; tried again next run
+                $out['notes'][] = 'Could not send “'.($d->subject ?? 'an email').'”: '.$e->getMessage();
+            } finally {
+                $lock->release();
             }
         }
+
+        return $out;
     }
 
     /** Last run summary for Settings → Automation (null before the first run). */

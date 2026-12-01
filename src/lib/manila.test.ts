@@ -84,3 +84,18 @@ describe('ageOn', () => {
     expect(ageOn('1988-03-14', '2026-03-14')).toBe(38);
   });
 });
+
+describe('scheduled email moments (Manila time)', () => {
+  it('normalizes, validates and formats a send-at moment', async () => {
+    const { normalizeScheduleAt, formatScheduleAt, nowManilaMinute, setClock: set } = await import('./manila');
+    expect(normalizeScheduleAt('2026-12-05T15:30')).toBe('2026-12-05T15:30');
+    expect(normalizeScheduleAt('2026-12-05')).toBe('2026-12-05T08:00'); // a bare date means 8:00 AM
+    expect(normalizeScheduleAt('2026-02-30T10:00')).toBeNull();
+    expect(normalizeScheduleAt('2026-12-05T24:00')).toBeNull();
+    expect(formatScheduleAt('2026-12-05T15:30')).toBe('Dec 5, 2026, 3:30 PM');
+    expect(formatScheduleAt('2026-12-05T00:05', false)).toBe('Dec 5, 12:05 AM');
+    set(() => new Date('2026-12-01T04:28:00Z')); // 12:28 PM in Manila
+    expect(nowManilaMinute()).toBe('2026-12-01T12:28');
+    set(null);
+  });
+});

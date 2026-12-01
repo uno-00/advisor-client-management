@@ -3,7 +3,7 @@
 import type { EmailApi } from '@/services/contracts';
 import type { Client, EmailDraft } from '@/types/domain';
 import type { ComposeInput, DraftRow, TemplateInput } from '@/types/modules';
-import { daysFromToday, isValidISODate, todayManila } from '@/lib/manila';
+import { todayManila, normalizeScheduleAt, nowManilaMinute } from '@/lib/manila';
 import { formatPeso } from '@/lib/money';
 import { balanceCents } from '@/lib/premiums';
 import { isActivePolicy } from '@/lib/policyRules';
@@ -66,9 +66,10 @@ export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
       const e = checkText(input.subject, input.body);
       if (!input.clientIds.length) e.clientIds = ['Choose at least one recipient.'];
       else if (input.clientIds.length > 50) e.clientIds = ['Choose at most 50 recipients at a time.'];
+      const at = input.scheduledFor ? normalizeScheduleAt(input.scheduledFor) : null;
       if (input.scheduledFor) {
-        if (!isValidISODate(input.scheduledFor)) e.scheduledFor = ['Enter a valid date.'];
-        else if (daysFromToday(input.scheduledFor) < 0) e.scheduledFor = ['Choose today or a future date.'];
+        if (!at) e.scheduledFor = ['Enter a valid date and time.'];
+        else if (at < nowManilaMinute()) e.scheduledFor = ['Choose a date and time that has not passed yet.'];
       }
       const recipients = [...new Set(input.clientIds)].map((id) => clientById(id));
       if (!e.clientIds) {
@@ -94,7 +95,7 @@ export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
           source: 'manual' as const,
           kind: input.kind ?? 'general',
           templateId: input.templateId,
-          scheduledFor: input.scheduledFor,
+          scheduledFor: at ?? undefined,
           createdAt: new Date().toISOString(),
         };
       });
@@ -119,9 +120,10 @@ export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
       needsPending(d);
       if (!d.to) throw invalid({ to: ['This client has no email address.'] });
       if (opts?.scheduledFor) {
-        if (!isValidISODate(opts.scheduledFor)) throw invalid({ scheduledFor: ['Enter a valid date.'] });
-        if (daysFromToday(opts.scheduledFor) < 0) throw invalid({ scheduledFor: ['Choose today or a future date.'] });
-        d.scheduledFor = opts.scheduledFor;
+        const at = normalizeScheduleAt(opts.scheduledFor);
+        if (!at) throw invalid({ scheduledFor: ['Enter a valid date and time.'] });
+        if (at < nowManilaMinute()) throw invalid({ scheduledFor: ['Choose a date and time that has not passed yet.'] });
+        d.scheduledFor = at;
       }
       d.status = 'approved';
       pushAudit('Approved email draft', d.subject);

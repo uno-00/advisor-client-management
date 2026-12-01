@@ -192,6 +192,32 @@ class AutomationTest extends TestCase
         $this->getJson('/api/v1/settings/automation/status')->assertJsonPath('data.paused', false)->assertJsonPath('data.lastRun.sent', 1);
     }
 
+    public function test_approved_email_goes_out_at_the_chosen_date_and_time_once(): void
+    {
+        $this->setUpAdvisor();
+        Mail::fake();
+        $c = $this->client('Rosa', 'rosa@example.com');
+        $draft = $this->postJson('/api/v1/email/drafts', ['clientIds' => [(string) $c->id], 'subject' => 'Hello', 'body' => 'Hi'])->json('data.0');
+
+        // A moment that already passed is refused; a bad value too.
+        $this->postJson("/api/v1/email/drafts/{$draft['id']}/approve", ['scheduledFor' => '2026-12-01T08:00'])->assertStatus(422)->assertJsonValidationErrors(['scheduledFor']);
+        $this->postJson("/api/v1/email/drafts/{$draft['id']}/approve", ['scheduledFor' => '2026-12-05T25:00'])->assertStatus(422)->assertJsonValidationErrors(['scheduledFor']);
+
+        $this->postJson("/api/v1/email/drafts/{$draft['id']}/approve", ['scheduledFor' => '2026-12-05T15:30'])->assertNoContent();
+        $this->getJson('/api/v1/email/drafts?status=approved')->assertJsonPath('data.0.scheduledFor', '2026-12-05T15:30');
+
+        $this->travelTo(Carbon::parse('2026-12-05 15:29', 'Asia/Manila'));
+        $this->artisan('emails:send-scheduled')->assertSuccessful();
+        Mail::assertNothingSent();
+
+        $this->travelTo(Carbon::parse('2026-12-05 15:30', 'Asia/Manila'));
+        $this->artisan('emails:send-scheduled')->assertSuccessful();
+        $this->artisan('emails:send-scheduled')->assertSuccessful();
+        $this->sweep(); // the hourly automation does not send it again either
+        Mail::assertSentCount(1);
+        $this->getJson('/api/v1/email/drafts?status=sent')->assertJsonCount(1, 'data');
+    }
+
     public function test_disabled_rules_do_nothing(): void
     {
         $this->setUpAdvisor();

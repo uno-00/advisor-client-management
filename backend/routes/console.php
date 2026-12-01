@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\User;
 use App\Services\AutomationService;
 use App\Services\DatabaseBackup;
 use App\Services\FundPriceService;
@@ -38,6 +39,20 @@ Artisan::command('automation:run', function () {
 // Every hour from 06:00 to 21:00 Manila: the first run of the day does the work; later runs only catch up
 // (e.g. the computer was off at 6) — repeating never creates anything twice.
 Schedule::command('automation:run')->timezone('Asia/Manila')->hourly()->between('6:00', '21:00')->withoutOverlapping();
+
+// Approved emails go out at the date and time you chose: checked every minute (paused automation → nothing is sent).
+Artisan::command('emails:send-scheduled', function () {
+    foreach (User::query()->where('is_active', true)->get() as $u) {
+        $r = (new AutomationService($u))->sendDueEmails();
+        if ($r['sent'] || $r['notes']) {
+            $this->line("{$u->email}: {$r['sent']} sent");
+            foreach ($r['notes'] as $n) {
+                $this->warn("  {$n}");
+            }
+        }
+    }
+})->purpose('Send approved emails whose scheduled date and time has come');
+Schedule::command('emails:send-scheduled')->everyMinute()->withoutOverlapping(5);
 
 // ---- Full backups (database + stored files) in backend/storage/app/private/backups ----
 

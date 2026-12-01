@@ -126,3 +126,33 @@ export function monthLabel(key: string): string {
   const [y, m] = key.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-PH', { month: 'short', timeZone: 'UTC' });
 }
+
+// ---- Send-at moments for scheduled emails: "YYYY-MM-DDTHH:mm" in Manila time (a bare date means 8:00 AM) ----
+
+const manilaMinute = new Intl.DateTimeFormat('en-CA', { timeZone: MANILA_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const SCHEDULE_RE = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?$/;
+
+/** Now in Manila as "YYYY-MM-DDTHH:mm" (the format of a date-and-time input). */
+export function nowManilaMinute(): string {
+  const p = Object.fromEntries(manilaMinute.formatToParts(nowProvider()).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+/** "YYYY-MM-DD" or "YYYY-MM-DDTHH:mm" → normalized "YYYY-MM-DDTHH:mm", or null when invalid. */
+export function normalizeScheduleAt(value: string): string | null {
+  const m = SCHEDULE_RE.exec(value.trim());
+  if (!m || !isValidISODate(m[1])) return null;
+  const [h, min] = [m[2] ?? '08', m[3] ?? '00'];
+  if (Number(h) > 23 || Number(min) > 59) return null;
+  return `${m[1]}T${h}:${min}`;
+}
+
+/** "Dec 5, 2026, 3:30 PM" for a send-at moment. */
+export function formatScheduleAt(value: string, withYear = true): string {
+  const at = normalizeScheduleAt(value);
+  if (!at) return value;
+  const [date, time] = at.split('T');
+  const [h, m] = time.split(':').map(Number);
+  const clock = `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${formatManilaDate(date, withYear ? undefined : { month: 'short', day: 'numeric' })}, ${clock}`;
+}

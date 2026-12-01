@@ -425,3 +425,18 @@ describe('After Sales types', () => {
     expect(types.has('customer_info_update')).toBe(true);
   });
 });
+
+describe('Automation switch', () => {
+  it('pausing shows in the system status and the audit log; resuming clears it', async () => {
+    expect((await api.settings.automationStatus()).paused).toBe(false);
+    await api.settings.pauseAutomation(true);
+    expect((await api.settings.automationStatus()).paused).toBe(true);
+    expect((await api.system.status()).automationPaused).toBe(true);
+    expect((await api.settings.audit())[0].action).toBe('Paused automation');
+    const r = await api.settings.runAutomation();
+    expect(r.paused).toBe(true);
+    expect(r.drafts + r.tasks).toBe(0);
+    await api.settings.pauseAutomation(false);
+    expect((await api.system.status()).automationPaused).toBe(false);
+  });
+});

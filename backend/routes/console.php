@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\AutomationService;
 use App\Services\DatabaseBackup;
 use App\Services\FundPriceService;
 use Illuminate\Foundation\Inspiring;
@@ -20,6 +21,23 @@ Artisan::command('funds:refresh', function (FundPriceService $prices) {
 })->purpose('Fetch the latest PRULink Peso Fund prices');
 
 Schedule::command('funds:refresh')->timezone('Asia/Manila')->weekdays()->at('13:00');
+
+// ---- Automation: reminder and greeting drafts (approval needed), tasks, scheduled sends ----
+
+Artisan::command('automation:run', function () {
+    foreach (AutomationService::runForAll() as $advisor => $s) {
+        $this->line($s['paused']
+            ? "{$advisor}: automation is paused — nothing done."
+            : "{$advisor}: {$s['drafts']} drafts, {$s['tasks']} tasks, {$s['sent']} scheduled emails sent, {$s['cancelled']} reminders cancelled (paid).");
+        foreach ($s['notes'] as $n) {
+            $this->warn("  {$n}");
+        }
+    }
+})->purpose('Prepare the day\'s reminder/greeting drafts and tasks, and send approved scheduled emails');
+
+// Every hour from 06:00 to 21:00 Manila: the first run of the day does the work; later runs only catch up
+// (e.g. the computer was off at 6) — repeating never creates anything twice.
+Schedule::command('automation:run')->timezone('Asia/Manila')->hourly()->between('6:00', '21:00')->withoutOverlapping();
 
 // ---- Full backups (database + stored files) in backend/storage/app/private/backups ----
 

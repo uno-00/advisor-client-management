@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/components/feedback/ConfirmDialog';
 import { Notice, PageHeader } from '@/components/layout/PageParts';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { useAudit, useBackups, useChangePassword, useCreateBackup, useImports, usePreviewImport, useRunImport, useSettings, useUpdateAutomation, useUpdateProfile, useUpdateTarget } from '@/features/modules/hooks';
+import { useAudit, useAutomationStatus, useBackups, useChangePassword, usePauseAutomation, useRunAutomation, useCreateBackup, useImports, usePreviewImport, useRunImport, useSettings, useUpdateAutomation, useUpdateProfile, useUpdateTarget } from '@/features/modules/hooks';
 import { userMessage, isLiveApi } from '@/services';
 import { IMPORT_TEMPLATE, mapClientRows, parseCsv, readFileText } from '@/lib/csvParse';
 import { formatBytes } from '@/lib/files';
@@ -138,6 +138,58 @@ function ProfileSection({ settings }: { settings: AdvisorSettings }) {
 }
 
 /* ------------------------------ Automation ------------------------------ */
+function AutomationRunCard() {
+  const toast = useToast();
+  const { data: status } = useAutomationStatus();
+  const run = useRunAutomation();
+  const pause = usePauseAutomation();
+  const last = status?.lastRun;
+  const paused = status?.paused ?? false;
+
+  const runNow = () =>
+    run.mutate(undefined, {
+      onSuccess: (r) =>
+        toast({
+          kind: r.paused ? 'info' : 'success',
+          title: r.paused ? 'Automation is paused' : 'Automation ran',
+          description: r.paused ? 'Nothing was prepared. Resume it first.' : `${r.drafts} ${r.drafts === 1 ? 'draft' : 'drafts'} for your approval, ${r.tasks} ${r.tasks === 1 ? 'task' : 'tasks'}.`,
+        }),
+      onError: (e) => toast({ kind: 'error', title: 'Could not run the automation', description: userMessage(e) }),
+    });
+  const togglePause = (v: boolean) =>
+    pause.mutate(v, {
+      onSuccess: () => toast({ kind: 'info', title: v ? 'Automation paused' : 'Automation resumed', description: v ? 'No drafts or tasks are prepared and no scheduled email is sent until you resume it.' : 'It runs again from the next hour.' }),
+      onError: (e) => toast({ kind: 'error', title: 'Could not change it', description: userMessage(e) }),
+    });
+
+  return (
+    <Card>
+      <CardHeader
+        title="Daily automation"
+        subtitle="Prepares greetings, premium reminders and tasks for you. Every email still waits for your approval."
+        action={<Button variant="secondary" loading={run.isPending} disabled={paused} onClick={runNow}>Run now</Button>}
+      />
+      <CardBody className="space-y-4">
+        <div className="flex items-start gap-3">
+          <Switch id="automation-paused" checked={paused} disabled={pause.isPending} onChange={togglePause} label="Pause all automation" />
+          <div className="text-sm">
+            <p className="font-medium text-slate-800">Pause all automation</p>
+            <p className="text-slate-500">While paused, nothing is prepared and no scheduled email is sent.</p>
+          </div>
+        </div>
+        <p className="text-sm text-slate-600" aria-live="polite">
+          {last
+            ? `Last run ${timeAgo(last.ranAt)}: ${last.paused ? 'paused, nothing done' : `${last.drafts} ${last.drafts === 1 ? 'draft' : 'drafts'}, ${last.tasks} ${last.tasks === 1 ? 'task' : 'tasks'}, ${last.sent} scheduled ${last.sent === 1 ? 'email' : 'emails'} sent, ${last.cancelled} ${last.cancelled === 1 ? 'reminder' : 'reminders'} cancelled (paid)`}.`
+            : 'It has not run yet. It runs every hour from 6:00 AM to 9:00 PM while AdvisorDesk is running.'}
+        </p>
+        {last?.notes?.length ? (
+          <ul className="list-disc space-y-1 pl-5 text-xs text-amber-700">{last.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+        ) : null}
+      </CardBody>
+    </Card>
+  );
+}
+
 const RULES: { key: 'birthdays' | 'anniversaries' | 'premiumReminders' | 'policyReviews'; label: string; help: string }[] = [
   { key: 'birthdays', label: 'Birthday greetings', help: 'Days before the birthday to prepare a greeting draft' },
   { key: 'anniversaries', label: 'Policy anniversaries', help: 'Days before the anniversary' },
@@ -172,6 +224,7 @@ function AutomationSection({ settings }: { settings: AdvisorSettings }) {
 
   return (
     <>
+      <AutomationRunCard />
       <Card>
         <CardHeader title="Approval" />
         <CardBody>
@@ -187,7 +240,7 @@ function AutomationSection({ settings }: { settings: AdvisorSettings }) {
       <Card>
         <CardHeader title="Reminder timing" subtitle="Comma-separated days, e.g. 7, 3, 0 (0 = on the day)." />
         <CardBody className="space-y-4">
-          <Notice>{isLiveApi ? "These rules are saved to your account. Reminders and greetings are not prepared automatically yet (that is the next phase). Until then, prepare them from their pages." : "In this demo, reminders are not generated on a schedule yet. These rules are saved now and run once the backend is connected."}</Notice>
+          <Notice>{isLiveApi ? "Every day from 6:00 AM, AdvisorDesk uses these timings to prepare birthday and anniversary greetings and premium reminders (as drafts in the Email Center), and tasks for policy reviews, overdue premiums and clients without an email. Each one is prepared only once." : "In this demo, reminders are not generated on a schedule yet. These rules are saved now and run once the backend is connected."}</Notice>
           {RULES.map((r) => (
             <div key={r.key} className="grid items-start gap-3 sm:grid-cols-[1fr_200px]">
               <div className="flex items-start gap-3">

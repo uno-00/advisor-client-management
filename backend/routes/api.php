@@ -148,6 +148,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/settings', 'getSettings');
         Route::put('/settings/profile', 'updateProfile');
         Route::put('/settings/automation', 'updateAutomation');
+        Route::get('/settings/automation/status', 'automationStatus');
+        Route::post('/settings/automation/run', 'runAutomation')->middleware('throttle:6,1');
+        Route::post('/settings/automation/pause', 'pauseAutomation');
         Route::put('/settings/target', 'updateTarget');
         Route::put('/settings/plan-charges', 'updatePlanCharges');
         Route::get('/settings/imports', 'imports');

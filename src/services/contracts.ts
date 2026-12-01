@@ -7,7 +7,7 @@ import type { Appointment, ClientDocument, PolicyDocument, PolicyStatus, ClientN
 import type { ClientDetail, ClientInput, ClientListParams, ClientRow, DependentInput, DocumentInput, Paginated } from '@/types/clients';
 import type { OwnerOption, PolicyDetail, PolicyDocumentInput, PolicyInput, PolicyListParams, PolicyRow, StatusChangeInput, ImportReportInput, ImportReportResult } from '@/types/policies';
 import type {
-  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
+  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
   DraftListParams, DraftRow, EmailTemplate, FollowUpInput, ImportJob, ImportPreview, ImportRowInput, LapseFollowUp, LapseListParams, LapseRow, NewBusinessInput, NewBusinessRow,
   NewBusinessStage, OpportunityInput, OpportunityRow, PaymentListParams, PaymentRow, PaymentSummary, RecordPaymentInput, ReportData, ReviewRow, ReviewStatus, TaskListParams, TemplateInput,
 } from '@/types/modules';
@@ -254,6 +254,12 @@ export interface SettingsApi {
   updateTarget(monthlyApeCents: number): Promise<void>;
   /** Estimated monthly charges per plan (fund value projection). */
   updatePlanCharges(rows: PlanCharge[]): Promise<void>;
+  /** The pause switch and the last automation run. */
+  automationStatus(): Promise<AutomationStatus>;
+  /** "Run now": prepares today's drafts (pending approval) and tasks; running again creates nothing twice. */
+  runAutomation(): Promise<AutomationRunSummary>;
+  /** Global pause: nothing is prepared or sent while paused. */
+  pauseAutomation(paused: boolean): Promise<void>;
   imports(): Promise<ImportJob[]>;
   /** Dry run: validates every row and flags duplicates. Writes nothing. */
   previewImport(rows: ImportRowInput[]): Promise<ImportPreview>;

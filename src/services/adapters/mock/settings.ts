@@ -89,6 +89,15 @@ export const mockSettings: SettingsApi = {
       pushAudit('Updated automation rules', `Lapse threshold ${a.lapseThresholdDays} days`);
     }, 300),
 
+  // Demo mode: the switch works; "Run now" prepares nothing (the real automation runs on the server).
+  automationStatus: () => simulate(() => ({ paused: getState().automationPaused, lastRun: null }), 150),
+  runAutomation: () => simulate(() => ({ ranAt: new Date().toISOString(), paused: getState().automationPaused, drafts: 0, tasks: 0, sent: 0, cancelled: 0, skipped: 0, notes: ['Demo mode: the automation runs on the real server.'] }), 300),
+  pauseAutomation: (paused) =>
+    simulate(() => {
+      getState().automationPaused = paused;
+      pushAudit(paused ? 'Paused automation' : 'Resumed automation', '');
+    }, 200),
+
   updatePlanCharges: (rows) =>
     simulate(() => {
       const e: Record<string, string[]> = {};

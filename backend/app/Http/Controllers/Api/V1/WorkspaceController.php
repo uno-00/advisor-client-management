@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Services\AdvisorData;
 use App\Services\AuditLogger;
+use App\Services\AutomationService;
 use App\Services\ClientUpdateService;
 use App\Services\ReportService;
 use App\Services\SalesService;
@@ -254,6 +255,34 @@ class WorkspaceController extends Controller
     public function updateAutomation(Request $r): Response
     {
         $this->settings($r)->updateAutomation($r->all());
+
+        return ApiResponse::noContent();
+    }
+
+    /** GET /settings/automation/status — paused flag and the last run's summary. */
+    public function automationStatus(Request $r): JsonResponse
+    {
+        return ApiResponse::success([
+            'paused' => (bool) $r->user()->settingsOrDefault()->automation_paused,
+            'lastRun' => AutomationService::lastRun($r->user()),
+        ]);
+    }
+
+    /** POST /settings/automation/run — "Run now" (same as the hourly job; repeating it creates nothing twice). */
+    public function runAutomation(Request $r): JsonResponse
+    {
+        $summary = (new AutomationService($r->user()))->run();
+        app(AuditLogger::class)->log('Ran automation now', "{$summary['drafts']} drafts, {$summary['tasks']} tasks", $r->user());
+
+        return ApiResponse::success($summary);
+    }
+
+    /** POST /settings/automation/pause {paused} — the global switch; nothing is prepared or sent while paused. */
+    public function pauseAutomation(Request $r): Response
+    {
+        $paused = filter_var($r->input('paused'), FILTER_VALIDATE_BOOLEAN);
+        $r->user()->settingsOrDefault()->update(['automation_paused' => $paused]);
+        app(AuditLogger::class)->log($paused ? 'Paused automation' : 'Resumed automation', null, $r->user());
 
         return ApiResponse::noContent();
     }

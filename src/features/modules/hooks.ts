@@ -119,6 +119,9 @@ export const useUpdateProfile = () => useCrmMutation((p: AdvisorSettings['profil
 export const useUpdateAutomation = () => useCrmMutation((a: Omit<AdvisorSettings['automation'], 'requireApproval'>) => api.settings.updateAutomation(a));
 export const useUpdateTarget = () => useCrmMutation((cents: number) => api.settings.updateTarget(cents));
 export const useUpdatePlanCharges = () => useCrmMutation((rows: PlanCharge[]) => api.settings.updatePlanCharges(rows));
+export const useAutomationStatus = () => useQuery({ queryKey: ['settings', 'automation-status'], queryFn: () => api.settings.automationStatus() });
+export const useRunAutomation = () => useCrmMutation(() => api.settings.runAutomation());
+export const usePauseAutomation = () => useCrmMutation((paused: boolean) => api.settings.pauseAutomation(paused));
 export const useImports = () => useQuery({ queryKey: ['settings', 'imports'], queryFn: () => api.settings.imports() });
 export const usePreviewImport = () => useMutation({ mutationFn: (rows: ImportRowInput[]) => api.settings.previewImport(rows) });
 export const useRunImport = () => useCrmMutation(({ fileName, rows }: { fileName: string; rows: ImportRowInput[] }) => api.settings.runImport(fileName, rows));

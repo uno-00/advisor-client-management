@@ -284,3 +284,14 @@ Decision change from the advisor: the backend uses **MySQL** (XAMPP), not MongoD
 - `scripts/build-deploy.mjs` builds `deploy/advisordesk-deploy-<date>.zip` (app built, `composer --no-dev`, production `.env` from `backend/.env.hostinger.example` with this computer's APP_KEY — client notes and income bands are encrypted with it). `--with-data` also exports the database for phpMyAdmin; `--update` makes an update package without `.env` and `storage/`. `deploy/` and `tools/` are git-ignored.
 - Step-by-step guide: `docs/deploy/HOSTINGER.md` (database, upload, `public_html` link, `.env`, cron for the scheduler, Hostinger mailbox, backups — on web hosting restores use Hostinger's backups).
 - Verified by running the package itself in production mode on a copy of the data: sign-in, all 19 pages, refresh, expired session → sign-in, 0 console errors; `.env` not reachable; config/route/view caches work. Found and fixed on the way: the page's `Referrer-Policy: no-referrer` stopped Sanctum from recognising the app's own GET requests (now `same-origin`).
+
+## 2026-12-01 — Automation (daily reminders, greetings and tasks)
+- `AutomationService` + `php artisan automation:run`, scheduled every hour 06:00–21:00 Manila (the first run of the day does the work; later runs only catch up). Driven by Settings → Automation:
+  - Birthdays / anniversaries: a greeting draft from the first reminder day (e.g. 7 days before); no email → a "call or message" task.
+  - Premium reminders: a reminder draft at each reminder day before the due date (30/15/7/0) while unpaid, never stacked on one still waiting for approval; no email → task. Auto-debit: no client reminder, a "check the auto-debit" task 2 days after the due date.
+  - Overdue at the lapse threshold: one High follow-up task per policy (all its unpaid premiums, oldest due date) and a past-due reminder draft. The policy status is never changed (BR-SAFE-01).
+  - Policy reviews: a task from the first reminder day before the review date.
+  - Paid premiums: their waiting reminder drafts are cancelled. Approved emails scheduled for today or earlier are sent.
+- Only drafts (pending approval), tasks and the advisor-approved scheduled sends — nothing is sent without approval (BR-SAFE-02). Every output is recorded in the new `automation_logs` table under a unique key, so re-running never repeats anything (BR-DUP-02). Additive migration also adds `advisor_settings.automation_paused`.
+- Settings → Automation: "Daily automation" card with **Pause all automation**, **Run now** and the last run's summary; the paused banner now follows the real setting. API: `GET /settings/automation/status`, `POST /settings/automation/run`, `POST /settings/automation/pause`.
+- Previewed on a copy of the real data (1 draft, 5 tasks; a second run created nothing). Backend 104 tests, frontend 351 tests passing; build OK.

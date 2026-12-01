@@ -99,8 +99,9 @@ hPanel → **Advanced → Cron Jobs** → add a job that runs **every minute**:
 /usr/bin/php /home/u123456789/domains/your-domain.com/advisordesk/artisan schedule:run
 ```
 
-(Use your own `u…` number and domain.) This updates the PRULink fund prices on weekdays, makes a backup once a day
-and checks the newest backup every Sunday.
+(Use your own `u…` number and domain.) This runs the daily automation (greeting and premium reminder drafts for your
+approval, follow-up and review tasks, approved emails you scheduled), updates the PRULink fund prices on weekdays,
+makes a backup once a day and checks the newest backup every Sunday.
 
 ## 9. Email
 

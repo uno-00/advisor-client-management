@@ -139,6 +139,23 @@ export interface ImportJob {
   at: string;
 }
 
+/** Settings → Automation: the pause switch and what the last run did. */
+export interface AutomationRunSummary {
+  ranAt: string;
+  paused: boolean;
+  drafts: number;
+  tasks: number;
+  sent: number;
+  cancelled: number;
+  skipped: number;
+  notes: string[];
+}
+
+export interface AutomationStatus {
+  paused: boolean;
+  lastRun: AutomationRunSummary | null;
+}
+
 export interface BackupRecord {
   id: string;
   at: string;

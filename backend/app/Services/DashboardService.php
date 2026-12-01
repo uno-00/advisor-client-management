@@ -255,7 +255,7 @@ final class DashboardService
     public function systemStatus(): array
     {
         return [
-            'automationPaused' => false,
+            'automationPaused' => (bool) $this->d->user->settingsOrDefault()->automation_paused,
             'pendingApprovals' => $this->d->pendingDrafts()->count(),
             'anticipatedLapses' => $this->anticipatedLapseCount(),
             'tasksDue' => $this->tasksDueCount(),

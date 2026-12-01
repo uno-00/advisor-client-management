@@ -5,7 +5,8 @@ namespace App\Support;
 /**
  * A small, dependency-free reader for incoming emails (RFC 5322 / MIME): headers, the readable text, attachment
  * names. Handles multipart messages, base64 and quoted-printable, any charset (converted to UTF-8) and HTML-only
- * mail (turned into plain text). Never runs or keeps HTML, scripts or attachment files.
+ * mail (turned into plain text). Never runs HTML or scripts; attachment files are only read (files()) when the
+ * advisor opens or saves one.
  */
 final class MimeMessage
 {
@@ -22,10 +23,29 @@ final class MimeMessage
         $text = null;
         $html = null;
         $attachments = [];
-        self::walk($headers, $body, $text, $html, $attachments, 0);
+        $files = null;
+        self::walk($headers, $body, $text, $html, $attachments, $files, 0);
         $content = $text ?? ($html !== null ? self::htmlToText($html) : '');
 
         return new self($headers, self::cleanText($content), $attachments);
+    }
+
+    /**
+     * The attachments' files, in the same order as `attachments` (names). Only used when the advisor opens or saves
+     * one; nothing is run.
+     *
+     * @return array<int, array{name: string, type: string, bytes: string}>
+     */
+    public static function files(string $raw): array
+    {
+        [$headers, $body] = self::split($raw);
+        $text = null;
+        $html = null;
+        $attachments = [];
+        $files = [];
+        self::walk($headers, $body, $text, $html, $attachments, $files, 0);
+
+        return $files;
     }
 
     /** Only the headers (for a quick look before fetching the whole message). */
@@ -140,7 +160,8 @@ final class MimeMessage
         return $out;
     }
 
-    private static function walk(array $headers, string $body, ?string &$text, ?string &$html, array &$attachments, int $depth): void
+    /** @param array|null $files collects the attachments' bytes when an array is given (null: names only) */
+    private static function walk(array $headers, string $body, ?string &$text, ?string &$html, array &$attachments, ?array &$files, int $depth): void
     {
         if ($depth > 10) {
             return;
@@ -158,7 +179,7 @@ final class MimeMessage
                     break; // closing boundary
                 }
                 [$h, $b2] = self::split(ltrim($chunk, "\n"));
-                self::walk($h, $b2, $text, $html, $attachments, $depth + 1);
+                self::walk($h, $b2, $text, $html, $attachments, $files, $depth + 1);
             }
 
             return;
@@ -166,6 +187,18 @@ final class MimeMessage
         if ($disp['_'] === 'attachment' || ($name && ! str_starts_with($type['_'], 'text/'))) {
             if ($name) {
                 $attachments[] = mb_substr(self::decodeHeader($name), 0, 160);
+                if ($files !== null) {
+                    $enc = strtolower(trim($headers['content-transfer-encoding'] ?? '7bit'));
+                    $files[] = [
+                        'name' => end($attachments),
+                        'type' => strtolower($type['_']),
+                        'bytes' => match ($enc) {
+                            'base64' => (string) base64_decode(preg_replace('/\s+/', '', $body), false),
+                            'quoted-printable' => quoted_printable_decode($body),
+                            default => $body,
+                        },
+                    ];
+                }
             }
 
             return;

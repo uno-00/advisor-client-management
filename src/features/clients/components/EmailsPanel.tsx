@@ -2,13 +2,14 @@
 // first), like a chat: you on the right, the client on the left. Opening the tab marks their replies as read
 // (in AdvisorDesk only — nothing changes in Gmail).
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Mail, MessageSquareReply, Paperclip } from 'lucide-react';
+import { ChevronDown, ChevronRight, Mail, MessageSquareReply } from 'lucide-react';
 import advisorPhoto from '@/assets/advisor-avatar.jpg';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody } from '@/components/ui/Card';
 import { EmptyState, Skeleton } from '@/components/ui/Feedback';
 import { ErrorState } from '@/components/feedback/ErrorBoundary';
+import { AttachmentList } from '@/features/email/AttachmentList';
 import { ReplyComposer } from '@/features/email/ReplyComposer';
 import { useConversations, useLiveReplyCheck, useMarkConversationsRead } from '@/features/modules/hooks';
 import { useToast } from '@/context/ToastContext';
@@ -36,7 +37,7 @@ const dayLabel = (iso: string) => {
   return k === today ? 'Today' : k === yesterday ? 'Yesterday' : new Date(iso).toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Manila' });
 };
 
-function Bubble({ item, clientName }: { item: ConversationItem; clientName: string }) {
+function Bubble({ item, clientName, clientId }: { item: ConversationItem; clientName: string; clientId?: string }) {
   const [full, setFull] = useState(false);
   const [quoted, setQuoted] = useState(false);
   const mine = item.direction === 'out';
@@ -60,9 +61,7 @@ function Bubble({ item, clientName }: { item: ConversationItem; clientName: stri
               {full ? 'Show less' : 'Show all'}
             </button>
           )}
-          {item.attachments?.length ? (
-            <p className="mt-1.5 flex items-center gap-1 text-xs text-slate-500"><Paperclip className="h-3 w-3" /> {item.attachments.join(', ')}</p>
-          ) : null}
+          {item.attachments?.length ? <AttachmentList names={item.attachments} replyId={item.replyId} clientId={clientId} /> : null}
           {item.fullBody && (
             <>
               <button className="mt-1.5 flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 cursor-pointer" onClick={() => setQuoted((v) => !v)} aria-expanded={quoted}>
@@ -83,7 +82,7 @@ function Bubble({ item, clientName }: { item: ConversationItem; clientName: stri
 }
 
 /** The conversation, oldest first, with a date line whenever the day changes. */
-export function Messages({ items, clientName }: { items: ConversationItem[]; clientName: string }) {
+export function Messages({ items, clientName, clientId }: { items: ConversationItem[]; clientName: string; clientId?: string }) {
   return (
     <div className="space-y-3">
       {items.map((i, idx) => (
@@ -95,7 +94,7 @@ export function Messages({ items, clientName }: { items: ConversationItem[]; cli
               <span className="h-px flex-1 bg-line" />
             </div>
           )}
-          <Bubble item={i} clientName={clientName} />
+          <Bubble item={i} clientName={clientName} clientId={clientId} />
         </div>
       ))}
     </div>
@@ -116,7 +115,7 @@ function Thread({ thread, client, defaultOpen }: { thread: ConversationThread; c
       </button>
       {open && (
         <CardBody className="space-y-4 border-t border-line">
-          <Messages items={thread.items} clientName={client.fullName} />
+          <Messages items={thread.items} clientName={client.fullName} clientId={client.id} />
           {thread.replyToId ? (
             replying ? (
               <ReplyComposer replyId={thread.replyToId} to={`${client.fullName} <${client.email}>`} subject={thread.subject} onDone={() => setReplying(false)} autoFocus />

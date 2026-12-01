@@ -120,6 +120,18 @@ class ImapReader
         return $out;
     }
 
+    /** The UID of the message with this Message-ID (without angle brackets), or null when it is not in the mailbox. */
+    public function uidByMessageId(string $messageId): ?int
+    {
+        foreach ($this->command('UID SEARCH HEADER Message-ID '.$this->quote('<'.$messageId.'>')) as $r) {
+            if (preg_match('/^\* SEARCH\s+(\d+)/', $r['line'], $m)) {
+                return (int) $m[1];
+            }
+        }
+
+        return null;
+    }
+
     /** The whole raw message (read without marking it as read). */
     public function message(int $uid): string
     {

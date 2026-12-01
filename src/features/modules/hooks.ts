@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import { api, isLiveApi } from '@/services';
 import { invalidateCrmData } from '@/lib/invalidate';
 import type { NewTaskInput } from '@/services/contracts';
-import type { OpportunityStage } from '@/types/domain';
+import type { DocumentCategory, OpportunityStage } from '@/types/domain';
 import type {
   AdvisorSettings, AfterSalesInput, ClientUpdateInput, CelebrationListParams, ComposeInput, DeliveryMethod, DeliveryStatus, DraftListParams, FollowUpInput, ImportRowInput, LapseListParams,
   NewBusinessInput, NewBusinessStage, OpportunityInput, PaymentListParams, RecordPaymentInput, ReviewStatus, TaskListParams, TemplateInput,
@@ -154,6 +154,7 @@ export const useMarkConversationsRead = () => useCrmMutation((clientId: string) 
 export const useMessages = (p: { status?: 'all' | 'unread'; q?: string } = {}) => useQuery({ queryKey: ['email', 'messages', p], queryFn: () => api.email.messages(p), refetchInterval: 30_000, placeholderData: keepPreviousData });
 export const useMessageThread = (key: string | null) => useQuery({ queryKey: ['email', 'message-thread', key], queryFn: () => api.email.messageThread(key!), enabled: !!key, refetchInterval: 30_000 });
 export const useMarkThreadRead = () => useCrmMutation((key: string) => api.email.markThreadRead(key));
+export const useSaveAttachment = () => useCrmMutation(({ replyId, index, category }: { replyId: string; index: number; category: DocumentCategory }) => api.email.saveAttachment(replyId, index, category));
 export const useSaveTemplate = () => useCrmMutation((input: TemplateInput) => api.email.saveTemplate(input));
 export const useRemoveTemplate = () => useCrmMutation((id: string) => api.email.removeTemplate(id));
 

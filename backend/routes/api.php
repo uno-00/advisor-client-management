@@ -90,6 +90,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/email/replies/check', 'checkReplies')->middleware('throttle:20,1');
         Route::post('/email/replies/{id}/read', 'readReply')->whereNumber('id');
         Route::post('/email/replies/{id}/reply', 'answerReply')->whereNumber('id');
+        Route::get('/email/replies/{id}/attachments/{index}', 'replyAttachment')->whereNumber(['id', 'index'])->middleware('throttle:30,1');
+        Route::post('/email/replies/{id}/attachments/{index}/save', 'saveReplyAttachment')->whereNumber(['id', 'index'])->middleware('throttle:30,1');
         Route::get('/clients/{id}/conversations', 'conversations')->whereNumber('id');
         Route::get('/messages', 'messages');
         Route::get('/messages/thread', 'messageThread');

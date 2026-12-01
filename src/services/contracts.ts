@@ -3,7 +3,7 @@ import type { FundPricesOverview } from '@/types/domain';
 // The API seam. Every adapter (mock now, Laravel later) implements these interfaces, so UI code
 // cannot tell the difference. New resources are added here one module at a time.
 import type { Notification, Task, TaskCategory, TaskPriority, User } from '@/types';
-import type { Appointment, ClientDocument, PolicyDocument, PolicyStatus, ClientNote, ClientStatus, Dependent, EmailDraft } from '@/types/domain';
+import type { Appointment, ClientDocument, DocumentCategory, PolicyDocument, PolicyStatus, ClientNote, ClientStatus, Dependent, EmailDraft } from '@/types/domain';
 import type { ClientDetail, ClientInput, ClientListParams, ClientRow, DependentInput, DocumentInput, Paginated } from '@/types/clients';
 import type { OwnerOption, PolicyDetail, PolicyDocumentInput, PolicyInput, PolicyListParams, PolicyRow, StatusChangeInput, ImportReportInput, ImportReportResult } from '@/types/policies';
 import type {
@@ -307,6 +307,10 @@ export interface EmailApi {
   messages(params?: { status?: 'all' | 'unread'; q?: string }): Promise<MessagesResult>;
   messageThread(key: string): Promise<MessageThread>;
   markThreadRead(key: string): Promise<void>;
+  /** Link that opens a client's attachment straight from the mailbox (not stored); none in demo mode. */
+  attachmentUrl(replyId: string, index: number): string | undefined;
+  /** Keep a copy of a client's attachment in their documents (PDF, JPG, PNG or DOCX up to 5 MB). */
+  saveAttachment(replyId: string, index: number, category: DocumentCategory): Promise<ClientDocument>;
 }
 
 export interface Api {

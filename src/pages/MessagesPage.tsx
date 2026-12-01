@@ -201,7 +201,7 @@ function ThreadView({ threadKey, onBack }: { threadKey: string; onBack: () => vo
     <>
       {header}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
-        {isPending || !t ? <Skeleton className="h-48 w-full" /> : <Messages items={t.items} clientName={t.client.name} />}
+        {isPending || !t ? <Skeleton className="h-48 w-full" /> : <Messages items={t.items} clientName={t.client.name} clientId={t.client.id} />}
       </div>
       {t?.replyToId && (
         <div className="border-t border-line p-3">

@@ -1,7 +1,7 @@
 // Mock Email Center. Nothing is ever sent without the advisor's approval (BR-SAFE-02, BR-EML-01), and in Stage A
 // "send" is a simulation: no email leaves this computer.
 import type { EmailApi } from '@/services/contracts';
-import type { Client, EmailDraft } from '@/types/domain';
+import type { Client, ClientDocument, EmailDraft } from '@/types/domain';
 import type { ComposeInput, ConversationItem, DraftRow, MessageThread, TemplateInput } from '@/types/modules';
 import { todayManila, normalizeScheduleAt, nowManilaMinute } from '@/lib/manila';
 import { formatPeso } from '@/lib/money';
@@ -230,6 +230,9 @@ export const mockEmailCenter: Omit<EmailApi, 'prepareReminderDraft'> = {
       return t;
     }, 200),
   markThreadRead: () => simulate(() => undefined, 100),
+  // Demo mode: no mailbox, so there are no attachment files to open or save.
+  attachmentUrl: () => undefined,
+  saveAttachment: () => simulate<ClientDocument>(() => { throw rule('BR-EML-04', 'Demo mode: there is no mailbox to read the file from.'); }, 200),
 };
 
 function demoThreads(): MessageThread[] {

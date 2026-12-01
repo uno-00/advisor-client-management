@@ -13,7 +13,7 @@ class EmailReply extends Model
 
     protected $fillable = [
         'client_id', 'email_message_id', 'thread_key', 'message_id', 'references', 'from_email', 'from_name',
-        'subject', 'body', 'full_body', 'attachment_names', 'received_at', 'read_at',
+        'subject', 'body', 'full_body', 'attachment_names', 'received_at', 'read_at', 'imap_uid', 'imap_uidvalidity',
     ];
 
     protected function casts(): array

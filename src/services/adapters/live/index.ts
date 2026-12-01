@@ -1,6 +1,7 @@
 // Live adapters (Stage B): every Api method calls the Laravel REST API (/api/v1) through `http`.
 // Same contract as the mock adapters, so screens work unchanged. All data is the signed-in advisor's own (server-enforced).
 import type { Api } from '@/services/contracts';
+import { env } from '@/config/env';
 import { http } from '@/services/http/client';
 import { ApiError, isApiError } from '@/services/http/errors';
 import type { User } from '@/types';
@@ -227,5 +228,7 @@ export const liveApi: Api = {
     },
     messageThread: (key) => get('/messages/thread', { key }),
     markThreadRead: (key) => post('/messages/thread/read', { key }),
+    attachmentUrl: (replyId, index) => `${env.apiBaseUrl}/email/replies/${enc(replyId)}/attachments/${index}`,
+    saveAttachment: (replyId, index, category) => post(`/email/replies/${enc(replyId)}/attachments/${index}/save`, { category }),
   },
 };

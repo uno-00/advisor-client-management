@@ -13,6 +13,7 @@ use App\Support\MimeMessage;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -58,7 +59,18 @@ class FakeMailbox extends ImapReader
 
     public function message(int $uid): string
     {
-        return $this->messages[$uid];
+        return $this->messages[$uid] ?? '';
+    }
+
+    public function uidByMessageId(string $messageId): ?int
+    {
+        foreach ($this->messages as $uid => $raw) {
+            if (str_contains($raw, "Message-ID: <{$messageId}>")) {
+                return $uid;
+            }
+        }
+
+        return null;
     }
 }
 
@@ -239,6 +251,63 @@ class EmailRepliesTest extends TestCase
 
         $this->postJson('/api/v1/messages/thread/read', ['key' => $msg->thread_key])->assertNoContent();
         $this->getJson('/api/v1/messages')->assertJsonPath('meta.unread', 0);
+    }
+
+    /** A client's email with files: a PDF, a picture and an HTML file (which must never open in the browser). */
+    private function withFiles(string $from, string $subject): string
+    {
+        $part = fn (string $type, string $name, string $bytes) => "--B1\r\nContent-Type: {$type}; name=\"{$name}\"\r\nContent-Disposition: attachment; filename=\"{$name}\"\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($bytes))."\r\n";
+
+        return "From: {$from}\r\nSubject: {$subject}\r\nDate: ".now()->toRfc2822String()."\r\nMessage-ID: <".uniqid('f', true)."@mail.gmail.com>\r\nContent-Type: multipart/mixed; boundary=\"B1\"\r\n\r\n"
+            ."--B1\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nHere is my ID and receipt po.\r\n"
+            .$part('application/pdf', 'resibo.pdf', "%PDF-1.4\nreceipt")
+            .$part('image/png', 'valid id.png', "\x89PNG\r\n\x1A\nimage-bytes")
+            .$part('text/html', 'page.html', '<script>alert(1)</script>')
+            ."--B1--\r\n";
+    }
+
+    /** Attachments open straight from the mailbox (not stored) and can be saved to the client's documents. */
+    public function test_attachments_open_from_the_mailbox_and_can_be_saved_to_the_client(): void
+    {
+        $this->setUpAdvisor();
+        $box = new FakeMailbox([]);
+        (new ReplyService($this->u))->fetch($box);
+        $box->messages[3] = $this->withFiles('Rosa Lim <rosa@example.com>', 'Requirements');
+        (new ReplyService($this->u))->fetch($box);
+        $msg = EmailReply::sole();
+        $this->assertSame(['resibo.pdf', 'valid id.png', 'page.html'], $msg->attachment_names);
+        $this->assertSame(3, $msg->imap_uid);
+        $this->assertSame('Here is my ID and receipt po.', $msg->body);
+        $this->app->instance(ImapReader::class, $box);
+
+        // PDFs and pictures open in the browser; an HTML file only downloads (never runs on the site).
+        $pdf = $this->get("/api/v1/email/replies/{$msg->id}/attachments/0")->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertSame("%PDF-1.4\nreceipt", $pdf->getContent());
+        $this->assertStringStartsWith('inline', $pdf->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('valid id.png', $this->get("/api/v1/email/replies/{$msg->id}/attachments/1")->assertOk()->assertHeader('Content-Type', 'image/png')->headers->get('Content-Disposition'));
+        $html = $this->get("/api/v1/email/replies/{$msg->id}/attachments/2")->assertOk()->assertHeader('Content-Type', 'application/octet-stream');
+        $this->assertStringStartsWith('attachment', $html->headers->get('Content-Disposition'));
+        $this->get("/api/v1/email/replies/{$msg->id}/attachments/9")->assertNotFound();
+
+        // Save to the client's documents: same rules as an upload.
+        $this->postJson("/api/v1/email/replies/{$msg->id}/attachments/0/save", ['category' => 'financial'])->assertCreated()->assertJsonPath('data.name', 'resibo.pdf');
+        $doc = $this->c->documents()->sole();
+        $this->assertSame(['financial', 'application/pdf'], [$doc->category, $doc->mime_type]);
+        $this->assertSame("%PDF-1.4\nreceipt", Storage::disk('local')->get($doc->stored_path));
+        $this->postJson("/api/v1/email/replies/{$msg->id}/attachments/2/save", ['category' => 'other'])->assertUnprocessable();
+        $this->assertSame(1, $this->c->documents()->count());
+
+        // Older messages (saved before the mailbox position was kept) are found by their Message-ID.
+        $msg->update(['imap_uid' => null]);
+        $this->get("/api/v1/email/replies/{$msg->id}/attachments/0")->assertOk();
+
+        // Deleted in Gmail: a clear message instead of a file.
+        $box->messages = [];
+        $this->getJson("/api/v1/email/replies/{$msg->id}/attachments/0")->assertNotFound()->assertJsonPath('message', 'This email is no longer in your mailbox, so the file cannot be opened.');
+
+        // Another advisor cannot open it.
+        $this->actingAs(User::factory()->create());
+        $this->get("/api/v1/email/replies/{$msg->id}/attachments/0")->assertNotFound();
     }
 
     /** Philippine senders' times (+0800) are stored correctly, so the conversation alternates in the right order. */

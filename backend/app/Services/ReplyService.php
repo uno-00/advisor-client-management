@@ -45,6 +45,12 @@ class ReplyService
         return (string) (config('advisordesk.imap_host') ?: preg_replace('/^smtp\./', 'imap.', (string) config('mail.mailers.smtp.host')));
     }
 
+    /** The advisor's mailbox (the sending account), read-only. */
+    private static function reader(): ImapReader
+    {
+        return new ImapReader(self::imapHost(), (int) config('advisordesk.imap_port', 993), (string) config('mail.mailers.smtp.username'), (string) config('mail.mailers.smtp.password'));
+    }
+
     /** @return array{started: bool, looked: int, saved: int, error: ?string} */
     public function fetch(?ImapReader $imap = null, int $minSeconds = 0): array
     {
@@ -72,7 +78,7 @@ class ReplyService
     private function fetchLocked(?ImapReader $imap, AdvisorSetting $s, array $out): array
     {
         $own = strtolower((string) config('mail.mailers.smtp.username'));
-        $imap ??= new ImapReader(self::imapHost(), (int) config('advisordesk.imap_port', 993), (string) config('mail.mailers.smtp.username'), (string) config('mail.mailers.smtp.password'));
+        $imap ??= self::reader();
         try {
             $box = $imap->open();
             // First check (or the mailbox was rebuilt): only remember where the inbox is. Nothing older is read.
@@ -159,6 +165,8 @@ class ReplyService
             'email_message_id' => $original?->id,
             'thread_key' => mb_substr($threadKey, 0, 255),
             'message_id' => mb_substr($messageId, 0, 255),
+            'imap_uid' => $uid,
+            'imap_uidvalidity' => $box['uidvalidity'],
             'references' => mb_substr(implode(' ', $refs), 0, 2000),
             'from_email' => mb_substr($from['email'], 0, 254),
             'from_name' => mb_substr($from['name'], 0, 160) ?: null,
@@ -342,6 +350,71 @@ class ReplyService
         usort($out, fn ($a, $b) => strcmp($b['lastAt'], $a['lastAt']));
 
         return $out;
+    }
+
+    // ------------------------------------------------------------------ attachments
+
+    /**
+     * One attachment of a client's message, read from the mailbox when the advisor opens it (read-only; nothing is
+     * stored). Throws when the email is no longer in the mailbox.
+     *
+     * @return array{name: string, type: string, bytes: string}
+     */
+    public function attachment(EmailReply $r, int $index, ?ImapReader $imap = null): array
+    {
+        $names = $r->attachment_names ?: [];
+        if (! isset($names[$index])) {
+            throw (new ModelNotFoundException)->setModel('Attachment');
+        }
+        $imap ??= app()->bound(ImapReader::class) ? app(ImapReader::class) : (self::mailboxConfigured() ? self::reader() : null);
+        if (! $imap) {
+            throw new BusinessRuleException('BR-EML-04', 'No email account is connected, so the file cannot be opened here. Open the email in Gmail.');
+        }
+        try {
+            $box = $imap->open();
+            $uid = $r->imap_uid && (int) $r->imap_uidvalidity === $box['uidvalidity'] ? (int) $r->imap_uid : null;
+            $uid ??= str_starts_with($r->message_id, 'uid-') ? null : $imap->uidByMessageId($r->message_id);
+            $files = $uid ? MimeMessage::files($imap->message($uid)) : [];
+        } catch (BusinessRuleException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            report($e);
+            throw new BusinessRuleException('BR-EML-04', 'The mailbox could not be reached just now. Try again in a minute.', 503);
+        } finally {
+            $imap->close();
+        }
+        // The same message, matched by name (and position, for two files with the same name).
+        $file = ($files[$index] ?? null);
+        if (! $file || $file['name'] !== $names[$index]) {
+            $file = collect($files)->firstWhere('name', $names[$index]);
+        }
+        if (! $file) {
+            throw new BusinessRuleException('BR-EML-04', 'This email is no longer in your mailbox, so the file cannot be opened.', 404);
+        }
+
+        return $file;
+    }
+
+    /** Saves an attachment to the client's documents (same rules as an upload: PDF, JPG, PNG or DOCX up to 5 MB). */
+    public function saveAttachment(EmailReply $r, int $index, string $category, ?ImapReader $imap = null): array
+    {
+        $client = $r->client;
+        if (! $client) {
+            throw new BusinessRuleException('BR-EML-04', 'This message is not from one of your clients, so there is no profile to save it to.');
+        }
+        $f = $this->attachment($r, $index, $imap);
+        $mime = match (strtolower(pathinfo($f['name'], PATHINFO_EXTENSION))) {
+            'pdf' => 'application/pdf',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            default => $f['type'],
+        };
+
+        return (new ClientService($this->user))->addDocument($client, [
+            'name' => $f['name'], 'sizeBytes' => strlen($f['bytes']), 'mimeType' => $mime, 'category' => $category,
+            'content' => 'data:'.$mime.';base64,'.base64_encode($f['bytes']),
+        ]);
     }
 
     // ------------------------------------------------------------------ answering

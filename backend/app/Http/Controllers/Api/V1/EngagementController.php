@@ -13,6 +13,8 @@ use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\HeaderUtils;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /** Email Center, Greetings (birthdays & anniversaries) and Anticipated Lapses. */
 class EngagementController extends Controller
@@ -50,6 +52,35 @@ class EngagementController extends Controller
         $d = $s->reply($s->find($id), $r->all(), $this->email($r));
 
         return ApiResponse::created(['id' => (string) $d->id, 'status' => $d->status]);
+    }
+
+    /**
+     * GET /email/replies/{id}/attachments/{index} — opens a client's attachment, read from the mailbox on request
+     * (not stored). PDFs and pictures open in the browser; anything else only downloads.
+     */
+    public function replyAttachment(Request $r, string $id, string $index): SymfonyResponse
+    {
+        $s = $this->replies($r);
+        $f = $s->attachment($s->find($id), (int) $index);
+        $safe = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+        $inline = in_array($f['type'], $safe, true);
+        $name = str_replace(['/', '\\', "\0"], '-', $f['name']);
+        $fallback = preg_replace('/[^\x20-\x7E]|%/', '_', $name) ?: 'attachment';
+
+        return response($f['bytes'], 200, [
+            'Content-Type' => $inline ? $f['type'] : 'application/octet-stream',
+            'Content-Disposition' => HeaderUtils::makeDisposition($inline ? 'inline' : 'attachment', $name, $fallback),
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    /** POST /email/replies/{id}/attachments/{index}/save {category} — keeps a copy in the client's documents. */
+    public function saveReplyAttachment(Request $r, string $id, string $index): JsonResponse
+    {
+        $s = $this->replies($r);
+
+        return ApiResponse::created($s->saveAttachment($s->find($id), (int) $index, (string) $r->input('category', 'other')));
     }
 
     /** "Check now": looks for new replies right away (the scheduled check runs every 5 minutes). */

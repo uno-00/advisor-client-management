@@ -188,4 +188,12 @@ final class TaskService
 
         return $a->load('client');
     }
+
+    public function deleteAppointment(int|string $id): void
+    {
+        $a = Appointment::ownedBy($this->user)->find($id) ?? throw (new ModelNotFoundException)->setModel(Appointment::class);
+        $who = $a->client_id ? ClientService::fullName($a->client) : (string) $a->contact_name;
+        $a->delete();
+        ActivityFeed::push($this->user, 'client', "{$a->type} with {$who} removed", $a->client_id);
+    }
 }

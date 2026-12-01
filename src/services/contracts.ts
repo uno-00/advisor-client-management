@@ -164,6 +164,7 @@ export interface FundPricesApi {
 
 export interface AppointmentsApi {
   create(input: Omit<Appointment, 'id'>): Promise<Appointment>;
+  remove(id: string): Promise<void>;
 }
 
 export interface NotificationsApi {

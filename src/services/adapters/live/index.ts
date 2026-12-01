@@ -190,7 +190,7 @@ export const liveApi: Api = {
     },
   },
 
-  appointments: { create: (input) => post('/appointments', input) },
+  appointments: { create: (input) => post('/appointments', input), remove: (id) => del(`/appointments/${enc(id)}`) },
 
   fundPrices: {
     overview: () => get('/fund-prices'),

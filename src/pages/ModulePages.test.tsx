@@ -253,6 +253,28 @@ describe('Calendar page', () => {
     expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument();
   });
 
+  it('opens an appointment in the calendar (details, delete), and links a task to its Tasks tab', async () => {
+    const day = dayOffset(2);
+    await api.appointments.create({ type: 'Meeting', clientName: 'Gina Someone', title: 'Fund value meeting', date: day, detail: 'Coffee shop' });
+    const task = getState().tasks.find((t) => t.status === 'Pending' && t.dueDate >= dayOffset(0))!;
+    renderAt(`/calendar?day=${day}&month=${day.slice(0, 7)}`, <CalendarPage />);
+
+    const list = await screen.findByRole('list', { name: /^Items on / }, SLOW);
+    await userEvent.click(within(list).getByRole('button', { name: /Fund value meeting/ }));
+    let dialog = await screen.findByRole('dialog', { name: 'Fund value meeting' });
+    expect(within(dialog).getByText('Coffee shop')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Not linked to a client/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    dialog = await screen.findByRole('dialog', { name: 'Delete this appointment?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Appointment deleted', {}, SLOW)).toBeInTheDocument();
+    expect(getState().appointments.some((a) => a.title === 'Fund value meeting')).toBe(false);
+
+    const events = await api.calendar.events({ from: task.dueDate, to: task.dueDate });
+    const href = events.find((e) => e.id === `task-${task.id}`)!.href;
+    expect(href).toMatch(/^\/tasks\?tab=(today|upcoming)&q=/);
+  });
+
   it('checks the date range like the server', async () => {
     await expect(api.calendar.events({ from: '2026-01-01', to: '2026-12-31' })).rejects.toMatchObject({ status: 422 });
     await expect(api.calendar.events({ from: '2026-06-30', to: '2026-06-01' })).rejects.toMatchObject({ status: 422 });

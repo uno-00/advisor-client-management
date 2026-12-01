@@ -178,6 +178,14 @@ export const mockApi: Api = {
         pushActivity('client', `${appt.type} scheduled with ${appt.clientName}`);
         return appt;
       }, 300),
+    remove: (id) =>
+      simulate(() => {
+        const s = getState();
+        const appt = s.appointments.find((a) => a.id === id);
+        if (!appt) throw new ApiError({ status: 404, code: 'not_found', message: 'Appointment was not found.' });
+        s.appointments = s.appointments.filter((a) => a.id !== id);
+        pushActivity('client', `${appt.type} with ${appt.clientName} removed`);
+      }, 200),
   },
 
   notifications: {

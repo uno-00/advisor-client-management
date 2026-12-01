@@ -50,9 +50,11 @@ final class CalendarService
         foreach ($this->d->appointments() as $a) {
             $iso = $a->date->toDateString();
             if ($in($iso)) {
+                // Opens in the Calendar itself (details, link to the client, delete): there is no list of appointments elsewhere.
                 $events[] = ['id' => "appt-{$a->id}", 'kind' => 'appointment', 'date' => $iso, 'time' => $a->time ? substr((string) $a->time, 0, 5) : null,
                     'title' => $a->title, 'detail' => $a->type.($a->detail ? " · {$a->detail}" : ''), 'clientName' => $name($a->client, $a->contact_name),
-                    'href' => $a->client ? "/clients/{$a->client->id}" : '/tasks'];
+                    'clientId' => $a->client ? (string) $a->client->id : null, 'appointmentId' => (string) $a->id, 'appointmentType' => $a->type,
+                    'notes' => $a->detail, 'href' => $a->client ? "/clients/{$a->client->id}" : '/calendar?day='.$iso];
             }
         }
 
@@ -60,9 +62,12 @@ final class CalendarService
             $iso = $t->due_date->toDateString();
             if ($in($iso)) {
                 $done = $t->status === 'Completed';
+                // Straight to the right Tasks tab, already searched, so the task is on screen.
+                $tab = $done ? 'completed' : ($iso < $today ? 'overdue' : ($iso === $today ? 'today' : 'upcoming'));
                 $events[] = ['id' => "task-{$t->id}", 'kind' => 'task', 'date' => $iso, 'time' => $t->due_time ? substr((string) $t->due_time, 0, 5) : null,
                     'title' => $t->title, 'detail' => $t->category.' · '.$t->priority.' priority', 'clientName' => $name($t->client, $t->contact_name),
-                    'href' => '/tasks', 'done' => $done, 'overdue' => ! $done && $iso < $today];
+                    'clientId' => $t->client ? (string) $t->client->id : null,
+                    'href' => '/tasks?'.http_build_query(['tab' => $tab, 'q' => $t->title]), 'done' => $done, 'overdue' => ! $done && $iso < $today];
             }
         }
 

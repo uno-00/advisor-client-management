@@ -528,6 +528,12 @@ export interface CalendarEvent {
   title: string;
   detail?: string;
   clientName?: string;
+  /** The client's id, when it is linked to one of the advisor's clients */
+  clientId?: string;
+  /** Appointments only: they open in the Calendar (details, delete) */
+  appointmentId?: string;
+  appointmentType?: string;
+  notes?: string;
   /** Where to open it */
   href: string;
   /** A completed task */

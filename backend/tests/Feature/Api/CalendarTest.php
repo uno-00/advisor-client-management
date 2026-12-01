@@ -95,6 +95,33 @@ class CalendarTest extends TestCase
         $this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->assertOk()->assertJsonCount(0, 'data');
     }
 
+    /** Appointments open in the Calendar (details, delete); tasks link to the right Tasks tab, already searched. */
+    public function test_appointments_can_be_deleted_and_tasks_link_to_their_tab(): void
+    {
+        $this->travelTo(Carbon::parse('2026-06-15 10:00', 'Asia/Manila'));
+        $this->actingAs($u = User::factory()->create());
+        $a = $this->postJson('/api/v1/appointments', ['type' => 'Meeting', 'clientName' => 'Gina Someone', 'title' => 'Fund value meeting', 'date' => '2026-06-16', 'detail' => 'Coffee shop'])->assertCreated()->json('data');
+        $this->make(Task::class, ['user_id' => $u->id, 'title' => 'Late call', 'due_date' => '2026-06-10', 'priority' => 'High', 'status' => 'Pending', 'category' => 'Follow-up']);
+        $this->make(Task::class, ['user_id' => $u->id, 'title' => 'Next week', 'due_date' => '2026-06-20', 'priority' => 'Low', 'status' => 'Pending', 'category' => 'Admin']);
+
+        $events = collect($this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->json('data'));
+        $appt = $events->firstWhere('kind', 'appointment');
+        // Not one of the advisor's clients: no client link, the details open in the Calendar.
+        $this->assertSame(['Gina Someone', 'Meeting', 'Coffee shop', '/calendar?day=2026-06-16'], [$appt['clientName'], $appt['appointmentType'], $appt['notes'], $appt['href']]);
+        $this->assertArrayNotHasKey('clientId', $appt);
+        $this->assertSame('/tasks?tab=overdue&q=Late+call', $events->firstWhere('title', 'Late call')['href']);
+        $this->assertSame('/tasks?tab=upcoming&q=Next+week', $events->firstWhere('title', 'Next week')['href']);
+
+        // Another advisor cannot delete it; the owner can.
+        $this->actingAs(User::factory()->create());
+        $this->deleteJson("/api/v1/appointments/{$appt['appointmentId']}")->assertNotFound();
+        $this->actingAs($u);
+        $this->deleteJson("/api/v1/appointments/{$appt['appointmentId']}")->assertNoContent();
+        $this->assertFalse(collect($this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->json('data'))->contains('kind', 'appointment'));
+        $this->deleteJson("/api/v1/appointments/{$appt['appointmentId']}")->assertNotFound();
+        $this->assertNotNull($a['id']);
+    }
+
     public function test_the_range_is_checked(): void
     {
         $this->actingAs(User::factory()->create());

@@ -38,12 +38,15 @@ export const mockCalendar: CalendarApi = {
       const out: CalendarEvent[] = [];
 
       for (const a of s.appointments) {
-        if (inRange(a.date)) out.push({ id: `appt-${a.id}`, kind: 'appointment', date: a.date, title: a.title, detail: a.detail ? `${a.type} · ${a.detail}` : a.type, clientName: a.clientName || undefined, href: '/tasks' });
+        if (!inRange(a.date)) continue;
+        const c = s.clients.find((x) => fullName(x).toLowerCase() === a.clientName.trim().toLowerCase());
+        out.push({ id: `appt-${a.id}`, kind: 'appointment', date: a.date, title: a.title, detail: a.detail ? `${a.type} · ${a.detail}` : a.type, clientName: a.clientName || undefined, clientId: c?.id, appointmentId: a.id, appointmentType: a.type, notes: a.detail, href: c ? `/clients/${c.id}` : `/calendar?day=${a.date}` });
       }
       for (const t of s.tasks) {
         if (!inRange(t.dueDate)) continue;
         const done = t.status === 'Completed';
-        out.push({ id: `task-${t.id}`, kind: 'task', date: t.dueDate, time: t.dueTime, title: t.title, detail: `${t.category} · ${t.priority} priority`, clientName: t.clientName, href: '/tasks', done: done || undefined, overdue: (!done && t.dueDate < today) || undefined });
+        const tab = done ? 'completed' : t.dueDate < today ? 'overdue' : t.dueDate === today ? 'today' : 'upcoming';
+        out.push({ id: `task-${t.id}`, kind: 'task', date: t.dueDate, time: t.dueTime, title: t.title, detail: `${t.category} · ${t.priority} priority`, clientName: t.clientName, clientId: t.clientId, href: `/tasks?${new URLSearchParams({ tab, q: t.title })}`, done: done || undefined, overdue: (!done && t.dueDate < today) || undefined });
       }
       for (const i of s.installments) {
         const p = policies.get(i.policyId);

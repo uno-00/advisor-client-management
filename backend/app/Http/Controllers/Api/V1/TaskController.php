@@ -59,4 +59,12 @@ class TaskController extends Controller
     {
         return ApiResponse::created(TaskService::presentAppointment($this->svc($r)->createAppointment($r->all())));
     }
+
+    /** DELETE /appointments/{id} — only the advisor's own (others get 404). */
+    public function destroyAppointment(Request $r, string $id): Response
+    {
+        $this->svc($r)->deleteAppointment($id);
+
+        return ApiResponse::noContent();
+    }
 }

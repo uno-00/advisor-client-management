@@ -15,6 +15,7 @@ import { dayOffset, todayManila } from '@/lib/manila';
 import { formatDate } from '@/lib/utils';
 import { POLICY_STATUS_LABEL } from '@/types/dashboard';
 import type { ClientRow } from '@/types/clients';
+import type { BeneficiaryDesignation } from '@/types/domain';
 import { DESIGNATION_LABEL, METHOD_LABEL, PREMIUM_PAYING_LABEL, PRODUCT_LABEL } from '../constants';
 import { useImportPolicyReport } from '../hooks';
 import { parsePolicyReport, type PolicyReport } from '../import/prismReport';
@@ -120,7 +121,18 @@ export function ImportPolicyDrawer({ open, onClose, goTo = 'policy' }: { open: b
     }
   };
 
-  const issues = edits ? blockingIssues(edits) : [];
+  const issues = edits && report ? blockingIssues(edits, report) : [];
+  const setBeneficiary = (i: number, v: { designation?: BeneficiaryDesignation; irrevocable?: boolean }) =>
+    setEdits((e) =>
+      e
+        ? {
+            ...e,
+            beneficiaryDesignations: v.designation ? e.beneficiaryDesignations.map((d, j) => (j === i ? v.designation! : d)) : e.beneficiaryDesignations,
+            beneficiaryIrrevocable: v.irrevocable !== undefined ? e.beneficiaryIrrevocable.map((x, j) => (j === i ? v.irrevocable! : x)) : e.beneficiaryIrrevocable,
+          }
+        : e,
+    );
+  const setPercent = (i: number, v: string) => setEdits((e) => (e ? { ...e, beneficiaryPercents: e.beneficiaryPercents.map((p, j) => (j === i ? v.replace(/[^0-9]/g, '').slice(0, 3) : p)) } : e));
 
   const submit = async () => {
     if (!report || !edits || issues.length) return;
@@ -150,7 +162,7 @@ export function ImportPolicyDrawer({ open, onClose, goTo = 'policy' }: { open: b
       onClose={onClose}
       width="lg"
       title="Import client from PDF"
-      description="Read a Policy Information Report. The client, policy, premium schedule and policy delivery are filled in for you to check."
+      description="Read a Policy Information Report. The client, policy, premium schedule and policy delivery (After Sales) are filled in for you to check."
       footer={
         step === 'review' ? (
           <>
@@ -281,10 +293,10 @@ export function ImportPolicyDrawer({ open, onClose, goTo = 'policy' }: { open: b
                   </Select>
                 </Field>
                 {(edits.status === 'in_force' || edits.status === 'reinstated') && (
-                  <Field label="Policy delivery" htmlFor="imp-delivery" hint={existingPolicy ? 'A delivery already in progress is kept as it is' : 'Shown on the Policy Delivery page'}>
+                  <Field label="Policy delivery" htmlFor="imp-delivery" hint={existingPolicy ? 'A delivery already in progress is kept as it is' : 'Added to After Sales as a Policy Delivery follow-up'}>
                     <Select id="imp-delivery" value={edits.delivery} onChange={(e) => set('delivery', e.target.value as ImportEdits['delivery'])}>
-                      <option value="delivered">Already delivered to the client</option>
-                      <option value="for_delivery">For delivery</option>
+                      <option value="delivered">Already delivered to the client (Completed)</option>
+                      <option value="for_delivery">For delivery (Initial Email)</option>
                     </Select>
                   </Field>
                 )}
@@ -336,13 +348,44 @@ export function ImportPolicyDrawer({ open, onClose, goTo = 'policy' }: { open: b
               )}
             </Section>
 
-            <Section title={`Beneficiaries (${report.beneficiaries.length})`}>
+            <Section title={`Beneficiaries (${report.beneficiaries.length})`} hint={report.beneficiaries.length ? 'Check each one against the PDF: Primary/Secondary, Revocable/Irrevocable (e.g. S-RE = Secondary · Revocable) and the share (%). Correct anything misread here.' : undefined}>
               {report.beneficiaries.length === 0 ? <p className="text-sm text-slate-500">No beneficiaries on the report.</p> : (
                 <ul className="divide-y divide-line rounded-xl border border-line text-sm">
-                  {report.beneficiaries.map((b) => (
-                    <li key={b.name.raw} className="flex items-center justify-between gap-3 px-3 py-2">
-                      <span className="min-w-0"><span className="block text-slate-800">{b.name.fullName}</span><span className="text-xs text-slate-500">{b.relationshipLabel}{b.birthDate ? ` · born ${formatDate(b.birthDate)}` : ''} · {DESIGNATION_LABEL[b.designation]} · {b.irrevocable ? 'Irrevocable' : 'Revocable'}</span></span>
-                      <span className="font-medium tabular-nums text-slate-900">{b.percent}%</span>
+                  {report.beneficiaries.map((b, i) => (
+                    <li key={`${b.name.raw}-${i}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2">
+                      <span className="min-w-0 flex-1"><span className="block text-slate-800">{b.name.fullName}</span><span className="text-xs text-slate-500">{b.relationshipLabel}{b.birthDate ? ` · born ${formatDate(b.birthDate)}` : ''}</span>
+                        {b.designationGuessed && <span className="mt-0.5 block text-xs text-amber-700">Designation not readable on the PDF: please check</span>}
+                      </span>
+                      {/* The code on the report, e.g. "S-RE" = Secondary · Revocable. */}
+                      <Select
+                        aria-label={`Designation of ${b.name.fullName}`}
+                        className="h-8 w-auto py-0 text-xs"
+                        value={edits.beneficiaryDesignations[i] ?? b.designation}
+                        onChange={(e) => setBeneficiary(i, { designation: e.target.value as BeneficiaryDesignation })}
+                      >
+                        {(Object.keys(DESIGNATION_LABEL) as BeneficiaryDesignation[]).map((d) => <option key={d} value={d}>{DESIGNATION_LABEL[d]}</option>)}
+                      </Select>
+                      <Select
+                        aria-label={`Revocable or irrevocable: ${b.name.fullName}`}
+                        className="h-8 w-auto py-0 text-xs"
+                        value={(edits.beneficiaryIrrevocable[i] ?? b.irrevocable) ? 'ir' : 're'}
+                        onChange={(e) => setBeneficiary(i, { irrevocable: e.target.value === 'ir' })}
+                      >
+                        <option value="re">Revocable</option>
+                        <option value="ir">Irrevocable</option>
+                      </Select>
+                      <label className="flex shrink-0 items-center gap-1.5 text-sm text-slate-600">
+                        <Input
+                          inputMode="numeric"
+                          aria-label={`Share of ${b.name.fullName} (%)`}
+                          className="h-8 w-16 text-right tabular-nums"
+                          placeholder="—"
+                          value={edits.beneficiaryPercents[i] ?? ''}
+                          onChange={(e) => setPercent(i, e.target.value)}
+                          error={!edits.beneficiaryPercents[i] ? 'required' : undefined}
+                        />
+                        %
+                      </label>
                     </li>
                   ))}
                 </ul>

@@ -18,6 +18,7 @@ import { PageHeader, SegmentTabs, StatRow, StatTile } from '@/components/layout/
 import { useToast } from '@/context/ToastContext';
 import { useUi } from '@/context/UiContext';
 import { AppointmentDialog } from '@/features/appointments/AppointmentDialog';
+import { APPOINTMENT_STATUS_LABEL, APPOINTMENT_STATUS_TONE } from '@/features/appointments/constants';
 import { useCompleteTaskM, useCrmMutation, useRemoveTaskM, useReopenTaskM, useRescheduleTaskM, useTaskList } from '@/features/modules/hooks';
 import { useUrlFilters } from '@/hooks/useUrlFilters';
 import { api, userMessage } from '@/services';
@@ -185,7 +186,7 @@ function AppointmentRow({ a, today, onToggle, onOpen }: { a: Appointment; today:
           {a.clientName || 'No client'} · {a.type}{a.detail ? ` · ${a.detail}` : ''}
         </span>
       </button>
-      <Badge tone="navy">Appointment</Badge>
+      {a.status && a.status !== 'scheduled' ? <Badge tone={APPOINTMENT_STATUS_TONE[a.status]}>{APPOINTMENT_STATUS_LABEL[a.status]}</Badge> : <Badge tone="navy">Appointment</Badge>}
       <span className={cn('w-28 shrink-0 text-right text-xs', !a.completed && a.date < today ? 'font-medium text-red-600' : 'text-slate-500')}>
         {relativeDay(a.date)}{a.time ? ` · ${a.time}` : ''}
       </span>

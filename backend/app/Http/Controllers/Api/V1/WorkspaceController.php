@@ -18,7 +18,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/** Servicing (reviews, deliveries, after sales), sales (new business, pipeline), client updates, reports and settings. */
+/** Servicing (after sales), sales (new business, pipeline), client updates, reports and settings. */
 class WorkspaceController extends Controller
 {
     private function serv(Request $r): ServicingService
@@ -41,73 +41,7 @@ class WorkspaceController extends Controller
         return new SettingsService($r->user(), app(AuditLogger::class));
     }
 
-    // ---- Policy reviews
-    public function reviews(Request $r): JsonResponse
-    {
-        return ApiResponse::success($this->serv($r)->reviews($r->query()));
-    }
-
-    public function createReview(Request $r): JsonResponse
-    {
-        return ApiResponse::created(['id' => $this->serv($r)->createReview($r->all())]);
-    }
-
-    public function scheduleReview(Request $r, string $id): Response
-    {
-        $this->serv($r)->scheduleReview($id, (string) $r->input('date', ''));
-
-        return ApiResponse::noContent();
-    }
-
-    public function completeReview(Request $r, string $id): Response
-    {
-        $this->serv($r)->completeReview($id, $r->all());
-
-        return ApiResponse::noContent();
-    }
-
-    public function skipReview(Request $r, string $id): Response
-    {
-        $this->serv($r)->skipReview($id, (string) $r->input('reason', ''));
-
-        return ApiResponse::noContent();
-    }
-
-    public function reopenReview(Request $r, string $id): Response
-    {
-        $this->serv($r)->reopenReview($id);
-
-        return ApiResponse::noContent();
-    }
-
-    // ---- Policy deliveries
-    public function deliveries(Request $r): JsonResponse
-    {
-        return ApiResponse::success($this->serv($r)->deliveries($r->query()));
-    }
-
-    public function scheduleDelivery(Request $r, string $id): Response
-    {
-        $this->serv($r)->scheduleDelivery($id, $r->all());
-
-        return ApiResponse::noContent();
-    }
-
-    public function markDelivered(Request $r, string $id): Response
-    {
-        $this->serv($r)->markDelivered($id, (string) $r->input('date', ''));
-
-        return ApiResponse::noContent();
-    }
-
-    public function attachSigned(Request $r, string $id): Response
-    {
-        $this->serv($r)->attachSigned($id, $r->all());
-
-        return ApiResponse::noContent();
-    }
-
-    // ---- After sales
+    // ---- After sales (Policy Delivery is one of its types)
     public function afterSales(Request $r): JsonResponse
     {
         return ApiResponse::success($this->serv($r)->afterSales($r->query()));
@@ -118,16 +52,9 @@ class WorkspaceController extends Controller
         return ApiResponse::created(['id' => $this->serv($r)->createAfterSale($r->all())]);
     }
 
-    public function completeAfterSale(Request $r, string $id): Response
+    public function setAfterSaleStage(Request $r, string $id): Response
     {
-        $this->serv($r)->completeAfterSale($id, $r->input('notes'));
-
-        return ApiResponse::noContent();
-    }
-
-    public function reopenAfterSale(Request $r, string $id): Response
-    {
-        $this->serv($r)->reopenAfterSale($id);
+        $this->serv($r)->setAfterSaleStage($id, $r->all());
 
         return ApiResponse::noContent();
     }

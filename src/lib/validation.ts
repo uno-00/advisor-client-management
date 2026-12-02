@@ -30,13 +30,14 @@ export const quickTaskSchema = z.object({
 export type QuickTaskValues = z.infer<typeof quickTaskSchema>;
 
 export const quickEventSchema = z.object({
-  type: z.enum(['Meeting', 'Policy Review', 'Delivery']),
+  type: z.enum(['Meeting', 'Consultation', 'Policy Review']),
   clientName: z.string().trim().min(2, 'Client name is required'),
   title: z.string().trim().min(3, 'Add a short title'),
   date: z
     .string()
     .min(1, 'Date is required')
     .refine((v) => daysFromToday(v) >= 0, 'Appointments cannot be in the past'),
+  time: z.string().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a valid time'),
   detail: z.string().trim().max(160, 'Keep notes under 160 characters'),
 });
 export type QuickEventValues = z.infer<typeof quickEventSchema>;

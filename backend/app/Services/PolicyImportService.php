@@ -26,13 +26,11 @@ final class PolicyImportService
             [$client, $clientCreated] = $this->resolveClient($in);
             $policyIn = array_merge((array) ($in['policy'] ?? []), ['ownerId' => (string) $client->id]);
             $result = $this->policies->importReport($policyIn);
-            // Policy Delivery: an older policy imported from its report was usually delivered long ago (the advisor
-            // confirms in the preview); otherwise it stays "For delivery". A delivery already in progress is kept.
-            if (($in['delivery'] ?? null) === 'delivered') {
-                $delivery = $result['policy']->delivery()->first();
-                if ($delivery && in_array($delivery->status, ['for_delivery', 'scheduled'], true)) {
-                    $delivery->update(['status' => 'delivered', 'notes' => 'Already delivered (imported from the Policy Information Report).']);
-                }
+            // Policy Delivery (an After Sales follow-up): an older policy imported from its report was usually delivered
+            // long ago (the advisor confirms in the preview), so it is completed; otherwise it starts at "Initial Email".
+            // A delivery follow-up already past its first stage is kept as it is.
+            if (($in['delivery'] ?? null) === 'delivered' && $result['policy']->isActive()) {
+                ServicingService::markDeliveredOnImport($result['policy']);
             }
 
             return [

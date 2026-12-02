@@ -3,13 +3,13 @@ import type { FundPricesOverview } from '@/types/domain';
 // The API seam. Every adapter (mock now, Laravel later) implements these interfaces, so UI code
 // cannot tell the difference. New resources are added here one module at a time.
 import type { Notification, Task, TaskCategory, TaskPriority, TwoFactorRequired, TwoFactorSetup, TwoFactorStatus, User } from '@/types';
-import type { Appointment, ClientDocument, DocumentCategory, PolicyDocument, PolicyStatus, ClientNote, ClientStatus, Dependent, EmailDraft } from '@/types/domain';
+import type { Appointment, AppointmentStatus, ClientDocument, DocumentCategory, PolicyDocument, PolicyStatus, ClientNote, ClientStatus, Dependent, EmailDraft } from '@/types/domain';
 import type { ClientDetail, ClientInput, ClientListParams, ClientRow, DependentInput, DocumentInput, Paginated } from '@/types/clients';
 import type { OwnerOption, PolicyDetail, PolicyDocumentInput, PolicyInput, PolicyListParams, PolicyRow, StatusChangeInput, ImportReportInput, ImportReportResult } from '@/types/policies';
 import type {
-  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, CalendarEvent, ConversationThread, MailboxStatus, MessagesResult, MessageThread, ReplyInput, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, DeliveryMethod, DeliveryRow, DeliveryStatus,
+  AdvisorSettings, AfterSalesInput, ClientUpdate, ClientUpdateInput, AfterSalesRow, AuditEntry, AutomationRunSummary, CalendarEvent, ConversationThread, MailboxStatus, MessagesResult, MessageThread, ReplyInput, AutomationStatus, BackupRecord, CelebrationListParams, CelebrationRow, ComposeInput, AfterSalesFilter, AfterSalesStage,
   DraftListParams, DraftRow, EmailTemplate, FollowUpInput, ImportJob, ImportPreview, ImportRowInput, LapseFollowUp, LapseListParams, LapseRow, NewBusinessInput, NewBusinessRow,
-  NewBusinessStage, OpportunityInput, OpportunityRow, PaymentListParams, PaymentRow, PaymentSummary, RecordPaymentInput, ReportData, ReviewRow, ReviewStatus, TaskListParams, TemplateInput,
+  NewBusinessStage, OpportunityInput, OpportunityRow, PaymentListParams, PaymentRow, PaymentSummary, RecordPaymentInput, ReportData, TaskListParams, TemplateInput,
 } from '@/types/modules';
 import type { Payment, OpportunityStage } from '@/types/domain';
 import type { DashboardCharts, DashboardPanels, DashboardSummary } from '@/types/dashboard';
@@ -168,6 +168,8 @@ export interface AppointmentsApi {
   create(input: Omit<Appointment, 'id'>): Promise<Appointment>;
   complete(id: string): Promise<Appointment>;
   reopen(id: string): Promise<Appointment>;
+  /** Sets what happened. `rescheduled` needs the new date (and optional time). */
+  setStatus(id: string, input: { status: AppointmentStatus; date?: string; time?: string }): Promise<Appointment>;
   remove(id: string): Promise<void>;
 }
 
@@ -202,28 +204,12 @@ export interface CelebrationsApi {
   prepareGreeting(key: string): Promise<EmailDraft>;
 }
 
-export interface ReviewsApi {
-  list(params?: { status?: ReviewStatus | 'all' | 'overdue'; q?: string }): Promise<ReviewRow[]>;
-  create(input: { policyId: string; dueDate: string }): Promise<{ id: string }>;
-  schedule(id: string, date: string): Promise<void>;
-  complete(id: string, input: { outcome: string; notes?: string }): Promise<void>;
-  skip(id: string, reason: string): Promise<void>;
-  reopen(id: string): Promise<void>;
-}
-
-export interface DeliveriesApi {
-  list(params?: { status?: DeliveryStatus | 'all'; q?: string }): Promise<DeliveryRow[]>;
-  schedule(id: string, input: { date: string; method: DeliveryMethod }): Promise<void>;
-  markDelivered(id: string, date: string): Promise<void>;
-  /** Stage A (all mock): records the signed document's metadata only. */
-  attachSigned(id: string, file: { name: string; sizeBytes: number; mimeType: string; content?: string }): Promise<void>;
-}
-
 export interface AfterSalesApi {
-  list(params?: { status?: 'open' | 'done' | 'all' | 'overdue'; q?: string }): Promise<AfterSalesRow[]>;
+  /** Open (not completed) first, by stage; then completed, newest first. */
+  list(params?: { stage?: AfterSalesFilter; q?: string }): Promise<AfterSalesRow[]>;
   create(input: AfterSalesInput): Promise<{ id: string }>;
-  complete(id: string, notes?: string): Promise<void>;
-  reopen(id: string): Promise<void>;
+  /** Moves the follow-up to another Status Stage; "completed" closes it. */
+  setStage(id: string, input: { stage: AfterSalesStage; notes?: string }): Promise<void>;
   remove(id: string): Promise<void>;
 }
 
@@ -338,8 +324,6 @@ export interface Api {
   payments: PaymentsApi;
   lapses: LapsesApi;
   celebrations: CelebrationsApi;
-  reviews: ReviewsApi;
-  deliveries: DeliveriesApi;
   afterSales: AfterSalesApi;
   newBusiness: NewBusinessApi;
   pipeline: PipelineApi;

@@ -87,7 +87,8 @@ export function mapClientRows(table: string[][]): MappedImport {
       phone: get(r, 'phone'),
       email: get(r, 'email'),
       birthDate: normalizeDate(get(r, 'birthDate')),
-      status: (status === 'client' ? 'active' : status || 'prospect') as ClientStatus,
+      // "client" → active; "orphaned client" / "orphan" → orphaned.
+      status: (status === 'client' ? 'active' : /^orphan/.test(status) ? 'orphaned' : status || 'prospect') as ClientStatus,
     };
   });
   return { rows, missing };

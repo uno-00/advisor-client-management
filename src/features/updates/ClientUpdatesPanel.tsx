@@ -19,6 +19,7 @@ import { formatBytes } from '@/lib/files';
 import { toFieldErrors } from '@/lib/formErrors';
 import { renderTemplate } from '@/lib/templates';
 import { timeAgo } from '@/lib/utils';
+import { InsertCalendlyLink } from '@/features/email/InsertCalendlyLink';
 import type { ClientUpdate, UpdateAudience, UpdateImage } from '@/types/modules';
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png'];
@@ -299,6 +300,7 @@ function ComposeUpdateDrawer({ update, onClose, onReadyToSend }: { update: Clien
         <Field label="Message" htmlFor="cu-body" required error={errors.body} hint="{{first_name}} becomes each client's first name; {{advisor_name}} is your name.">
           <Textarea id="cu-body" rows={7} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} error={errors.body} />
         </Field>
+        <InsertCalendlyLink body={body} onChange={setBody} />
 
         <fieldset className="space-y-2">
           <legend className="text-[13px] font-medium text-slate-700">

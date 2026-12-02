@@ -13,9 +13,10 @@ class AfterSale extends Model
     protected $table = 'after_sales';
 
     /** Same defaults as the database columns. */
-    protected $attributes = ['status' => 'open'];
+    protected $attributes = ['status' => 'open', 'stage' => 'initial_email'];
 
-    protected $fillable = ['client_id', 'policy_id', 'type', 'status', 'due_date', 'completed_date', 'notes'];
+    /** `status` (open | done) follows `stage`: done exactly when the stage is "completed". */
+    protected $fillable = ['client_id', 'policy_id', 'type', 'status', 'stage', 'due_date', 'completed_date', 'notes'];
 
     protected function casts(): array
     {

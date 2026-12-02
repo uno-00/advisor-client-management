@@ -10,7 +10,11 @@ class Appointment extends Model
 {
     use BelongsToUser;
 
-    protected $fillable = ['client_id', 'contact_name', 'type', 'title', 'date', 'time', 'detail'];
+    /** Same defaults as the database columns. */
+    protected $attributes = ['status' => 'scheduled'];
+
+    /** status: scheduled | done | rescheduled | cancelled | no_show. `completed_at` is set while it is closed (done, cancelled, no-show). */
+    protected $fillable = ['client_id', 'contact_name', 'type', 'title', 'date', 'time', 'detail', 'status'];
 
     protected function casts(): array
     {

@@ -12,6 +12,7 @@ import { useEmailDelivery } from '@/hooks/useSystemStatus';
 import { formatScheduleAt, nowManilaMinute } from '@/lib/manila';
 import { toFieldErrors } from '@/lib/formErrors';
 import { cn } from '@/lib/utils';
+import { InsertCalendlyLink } from './InsertCalendlyLink';
 import { userMessage } from '@/services';
 
 interface Props {
@@ -116,6 +117,7 @@ export function ReplyComposer({ replyId, to, subject, onDone, autoFocus, rows = 
           className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:outline-none"
         />
         <div className="flex items-center gap-1.5 px-2 pb-2 pt-1">
+          <InsertCalendlyLink compact body={body} onChange={setBody} />
           {!showSchedule && (
             <Button type="button" variant="ghost" size="sm" leftIcon={<Clock3 className="h-4 w-4" />} onClick={() => setShowSchedule(true)} aria-label="Schedule instead">
               <span className="hidden sm:inline">Schedule</span>

@@ -1,8 +1,9 @@
 import type { BadgeTone } from '@/components/ui/Badge';
 import type { CivilStatus, ClientStatus, DependentRelationship, DocumentCategory, IncomeBand, Sex } from '@/types/domain';
 
-export const STATUS_LABEL: Record<ClientStatus, string> = { prospect: 'Prospect', active: 'Active', inactive: 'Inactive' };
-export const STATUS_TONE: Record<ClientStatus, BadgeTone> = { prospect: 'gold', active: 'success', inactive: 'neutral' };
+/** Orphaned Client: inherited from an advisor who left the company; treated like an active client. */
+export const STATUS_LABEL: Record<ClientStatus, string> = { prospect: 'Prospect', active: 'Active', orphaned: 'Orphaned Client', inactive: 'Inactive' };
+export const STATUS_TONE: Record<ClientStatus, BadgeTone> = { prospect: 'gold', active: 'success', orphaned: 'info', inactive: 'neutral' };
 
 export const SEX_LABEL: Record<Sex, string> = { male: 'Male', female: 'Female', other: 'Other' };
 export const CIVIL_LABEL: Record<CivilStatus, string> = { single: 'Single', married: 'Married', widowed: 'Widowed', separated: 'Separated', other: 'Other' };

@@ -182,7 +182,7 @@ export default function ClientProfilePage() {
 
       <Tabs tabs={tabs} value={tab} onChange={setTab} label="Client sections" />
       <div role="tabpanel">
-        {tab === 'overview' && <OverviewPanel client={client} />}
+        {tab === 'overview' && <OverviewPanel client={client} onEdit={() => setEditing(true)} />}
         {tab === 'policies' && <PoliciesPanel client={client} />}
         {tab === 'documents' && <DocumentsPanel client={client} />}
         {tab === 'dependents' && <DependentsPanel client={client} />}

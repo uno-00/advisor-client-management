@@ -120,6 +120,34 @@ describe('parsePolicyReport', () => {
     ]);
   });
 
+  // Secondary · Revocable ("S-RE") is kept even when OCR garbles the code.
+  it('reads the designation code through common OCR misreads', () => {
+    const table = (rows: string[]) => parsePolicyReport(['NAME                             RELATIONSHIP           BIRTH DATE           PERCENTAGE           DESIGNATION', ...rows].join('\n')).beneficiaries;
+    const row = (code: string, pct = '100.00%') => `SANTOS, LITO REYES                     BROTHER                21-JAN-1985              ${pct}             ${code}`;
+    for (const code of ['S-RE', '5-RE', '$-RE', '8-RE', 'S - RE', 'S-R E', 'SRE', 'S-RF', 's-re', '§-RE']) {
+      expect(table([row(code)]).map((b) => [b.designation, b.irrevocable, b.designationGuessed])).toEqual([['secondary', false, undefined]]);
+    }
+    for (const code of ['S-IR', '5-1R', 'S-lR', 'S-|R']) expect(table([row(code)])[0]).toMatchObject({ designation: 'secondary', irrevocable: true });
+    for (const code of ['P-RE', 'F-RE']) expect(table([row(code)])[0]).toMatchObject({ designation: 'primary', irrevocable: false });
+    expect(table([row('SECONDARY REVOCABLE')])[0]).toMatchObject({ designation: 'secondary', irrevocable: false });
+    expect(table([row('S-RE', '100.00%S-RE').replace(/\s+S-RE$/, '')])[0]).toMatchObject({ designation: 'secondary', percent: 100 }); // no gap after the %
+  });
+
+  it('keeps a beneficiary whose code is unreadable, working out secondary from the shares, with a warning', () => {
+    const text = [
+      'NAME                             RELATIONSHIP           BIRTH DATE           PERCENTAGE           DESIGNATION',
+      'SANTOS, ANA REYES                SISTER                 20-OCT-1998          100.00%              P-RE',
+      'SANTOS, LITO REYES               BROTHER                21-JAN-1985          100.00%              ~~',
+      'BENEFICIARY DESIGNATION LEGEND: ~~ P-Primary ~ S-Secondary =~ RE-Revocable  IR-Irrevocable',
+    ].join('\n');
+    const rep = parsePolicyReport(text);
+    expect(rep.beneficiaries.map((b) => [b.name.fullName, b.designation, b.irrevocable, !!b.designationGuessed])).toEqual([
+      ['Ana Reyes Santos', 'primary', false, false],
+      ['Lito Reyes Santos', 'secondary', false, true],
+    ]);
+    expect(rep.warnings.some((w) => w.includes('Lito Reyes Santos') && w.includes('Secondary · Revocable'))).toBe(true);
+  });
+
   it('reports what it could not read', () => {
     const partial = parsePolicyReport('POLICY NUMBER : 12345678\nPOLICY OWNER : SANTOS, MARIA');
     expect(partial.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/modal premium/), expect.stringMatching(/first issue date/)]));
@@ -178,6 +206,17 @@ describe('import payload', () => {
     expect(input.policy.riders).toHaveLength(2);
     expect(input.policy.funds).toHaveLength(2);
     expect(input.policy.beneficiaries).toHaveLength(3);
+  });
+
+  it('the advisor can correct primary/secondary and revocable/irrevocable in the preview, and that is what is saved', () => {
+    const e = initialEdits(r);
+    expect(e.beneficiaryDesignations).toEqual(['primary', 'primary', 'secondary']);
+    expect(e.beneficiaryIrrevocable).toEqual([false, true, false]);
+    const input = toImportInput(r, { ...e, beneficiaryIrrevocable: [false, true, true] });
+    expect(input.policy.beneficiaries[2]).toMatchObject({ name: 'Lito Reyes Santos', designation: 'secondary', irrevocable: true, percent: 100 });
+    // Marking the secondary as primary makes the primary shares 200%: saving is blocked until fixed.
+    expect(blockingIssues({ ...e, beneficiaryDesignations: ['primary', 'primary', 'primary'] }, r)).toEqual([expect.stringMatching(/total 200%/)]);
+    expect(blockingIssues({ ...e, beneficiaryDesignations: ['secondary', 'secondary', 'secondary'] }, r)).toContain('Secondary beneficiaries need at least one primary beneficiary.');
   });
 
   it('attaches to an existing client and blocks saving when required fields are missing', () => {

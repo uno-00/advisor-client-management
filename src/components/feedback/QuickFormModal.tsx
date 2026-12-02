@@ -8,7 +8,7 @@ import { userMessage } from '@/services';
 export interface QuickField {
   name: string;
   label: string;
-  type: 'text' | 'date' | 'textarea' | 'select';
+  type: 'text' | 'date' | 'time' | 'textarea' | 'select';
   required?: boolean;
   /** Minimum length for required text. */
   minLength?: number;

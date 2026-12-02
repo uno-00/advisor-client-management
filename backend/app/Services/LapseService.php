@@ -39,7 +39,7 @@ final class LapseService
         $d = new AdvisorData($this->user);
         $threshold = $d->lapseThreshold();
         $today = Manila::today();
-        $byPolicy = $d->liveInstallments()->filter(fn ($i) => Premiums::isOverdue($i, $today) && Premiums::daysOverdue($i, $today) >= $threshold)->groupBy('policy_id');
+        $byPolicy = $d->dueInstallments()->filter(fn ($i) => Premiums::isOverdue($i, $today) && Premiums::daysOverdue($i, $today) >= $threshold)->groupBy('policy_id');
         if ($byPolicy->isEmpty()) {
             return [];
         }

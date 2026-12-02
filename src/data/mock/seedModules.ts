@@ -4,24 +4,19 @@ import type { Client, EmailDraft, Installment, Policy, ProductType } from '@/typ
 import type {
   AdvisorSettings,
   AfterSalesRecord,
+  AfterSalesStage,
   AfterSalesType,
   AuditEntry,
   ClientUpdate,
   BackupRecord,
-  DeliveryMethod,
-  DeliveryStatus,
   EmailTemplate,
   ImportJob,
   LapseFollowUp,
   NewBusinessCase,
   NewBusinessStage,
-  PolicyDelivery,
-  PolicyReview,
-  ReviewStatus,
 } from '@/types/modules';
-import { addDays, nextOccurrence } from '@/lib/manila';
+import { addDays } from '@/lib/manila';
 import { daysOverdue, isOverdue } from '@/lib/premiums';
-import { isActivePolicy } from '@/lib/policyRules';
 import { NB_REQUIREMENT_DEFS } from '@/lib/newBusiness';
 import { DEFAULT_LAPSE_DAYS, DEFAULT_MONTHLY_TARGET_CENTS } from '@/services/adapters/mock/selectors';
 
@@ -29,8 +24,6 @@ const pad = (n: number, w = 3) => String(n).padStart(w, '0');
 const at = (date: string, hh = 9) => `${date}T${String(hh).padStart(2, '0')}:00:00.000Z`;
 
 export interface ModuleSeed {
-  reviews: PolicyReview[];
-  deliveries: PolicyDelivery[];
   afterSales: AfterSalesRecord[];
   newBusiness: NewBusinessCase[];
   lapseFollowUps: LapseFollowUp[];
@@ -63,68 +56,44 @@ const NB_PRODUCTS: { name: string; type: ProductType; base: number }[] = [
 
 export function buildModuleSeed(input: { today: string; clients: Client[]; policies: Policy[]; installments: Installment[]; advisor: { name: string; email: string } }): ModuleSeed {
   const { today, clients, policies, installments, advisor } = input;
-  const active = policies.filter((p) => isActivePolicy(p.status));
 
-  // ---- Policy reviews: one per anniversary for a spread of active policies ----------------------------------
-  const reviews: PolicyReview[] = active
-    .filter((_, i) => i % 3 === 0)
-    .slice(0, 36)
-    .map((p, i) => {
-      const next = nextOccurrence(p.issueDate, today).date;
-      const prev = addDays(next, -365);
-      const k = i % 6;
-      // 0,1: last year's review done; 2 and 5: scheduled; 3: to schedule soon; 4: overdue, never scheduled.
-      const status: ReviewStatus = k <= 1 ? 'completed' : k === 2 || k === 5 ? 'scheduled' : 'to_schedule';
-      const dueDate = k <= 1 ? prev : k === 4 ? addDays(today, -(5 + i)) : k === 3 ? addDays(today, 3 + (i % 20)) : next;
-      return {
-        id: `rv_${pad(i + 1)}`,
-        policyId: p.id,
-        clientId: p.ownerId,
-        dueDate,
-        status,
-        scheduledDate: status === 'scheduled' ? addDays(today, k === 2 ? 2 + (i % 5) : 20 + (i % 25)) : status === 'completed' ? addDays(dueDate, 2) : undefined,
-        completedDate: status === 'completed' ? addDays(dueDate, 2) : undefined,
-        outcome: status === 'completed' ? ['Coverage adequate', 'Increase coverage discussed', 'Added a rider request', 'Beneficiary updated'][i % 4] : undefined,
-        notes: status === 'completed' ? 'Client reviewed the benefits and asked about the next steps.' : undefined,
-      };
-    });
-
-  // ---- Policy deliveries: the most recently issued policies --------------------------------------------------
+  // ---- After sales (Policy Delivery included): the most recently issued policies ----------------------------
   const recent = [...policies].sort((a, b) => b.issueDate.localeCompare(a.issueDate)).slice(0, 14);
-  const dStatus: DeliveryStatus[] = ['for_delivery', 'scheduled', 'delivered', 'signed_returned'];
-  const dMethod: DeliveryMethod[] = ['in_person', 'courier', 'email', 'in_person'];
-  const deliveries: PolicyDelivery[] = recent.map((p, i) => {
-    const status = dStatus[i % 4];
+  const asTypes: AfterSalesType[] = ['welcome_call', 'thank_you', 'check_in', 'customer_info_update', 'claim_assistance'];
+  const asStages: AfterSalesStage[] = ['initial_email', 'outstanding_requirement', 'pending', 'completed'];
+  const stamp = (daysAgo: number) => at(addDays(today, -daysAgo));
+  const deliveries: AfterSalesRecord[] = recent.map((p, i) => {
+    const stage = asStages[i % 4];
     return {
-      id: `dl_${pad(i + 1)}`,
-      policyId: p.id,
-      clientId: p.ownerId,
-      status,
-      method: dMethod[i % 4],
-      scheduledDate: status === 'scheduled' ? addDays(today, 1 + (i % 6)) : status === 'for_delivery' ? undefined : addDays(today, -(2 + i)),
-      deliveredDate: status === 'delivered' || status === 'signed_returned' ? addDays(today, -(1 + i)) : undefined,
-      signedDocumentName: status === 'signed_returned' ? `signed-acknowledgement-${p.policyNumber}.pdf` : undefined,
-      notes: status === 'for_delivery' ? 'Contract received from the insurer.' : undefined,
-    };
-  });
-
-  // ---- After sales -------------------------------------------------------------------------------------------
-  const asTypes: AfterSalesType[] = ['welcome_call', 'thank_you', 'check_in', 'service_request', 'customer_info_update', 'claim_assistance'];
-  const afterSales: AfterSalesRecord[] = Array.from({ length: 24 }, (_, i) => {
-    const p = recent[i % recent.length];
-    const done = i % 3 === 0;
-    const due = done ? addDays(today, -(3 + i)) : i % 4 === 1 ? addDays(today, -(1 + (i % 5))) : addDays(today, i % 12);
-    return {
-      id: `as_${pad(i + 1)}`,
+      id: `as_dl_${pad(i + 1)}`,
       clientId: p.ownerId,
       policyId: p.id,
-      type: asTypes[i % asTypes.length],
-      status: done ? 'done' : 'open',
-      dueDate: due,
-      completedDate: done ? due : undefined,
-      notes: done ? 'Client was reached and is satisfied.' : undefined,
+      type: 'policy_delivery',
+      stage,
+      completedDate: stage === 'completed' ? addDays(today, -(1 + i)) : undefined,
+      notes: stage === 'outstanding_requirement' ? 'Delivered; waiting for the signed acknowledgement.' : stage === 'initial_email' ? 'Contract received from the insurer.' : undefined,
+      createdAt: stamp(10 + i),
+      updatedAt: stamp(1 + i),
     };
   });
+  const afterSales: AfterSalesRecord[] = [
+    ...deliveries,
+    ...Array.from({ length: 20 }, (_, i): AfterSalesRecord => {
+      const p = recent[i % recent.length];
+      const stage = asStages[(i + 1) % 4];
+      return {
+        id: `as_${pad(i + 1)}`,
+        clientId: p.ownerId,
+        policyId: p.id,
+        type: asTypes[i % asTypes.length],
+        stage,
+        completedDate: stage === 'completed' ? addDays(today, -(3 + i)) : undefined,
+        notes: stage === 'completed' ? 'Client was reached and is satisfied.' : undefined,
+        createdAt: stamp(5 + i),
+        updatedAt: stamp(i % 5),
+      };
+    }),
+  ];
 
   // ---- New business (applications in progress) ---------------------------------------------------------------
   const stages: NewBusinessStage[] = ['submitted', 'requirements', 'underwriting', 'approved', 'issued', 'declined'];
@@ -257,5 +226,5 @@ export function buildModuleSeed(input: { today: string; clients: Client[]; polic
     },
   ];
 
-  return { reviews, deliveries, afterSales, newBusiness, lapseFollowUps, templates: TEMPLATES, settings, imports, backups, audit, drafts, clientUpdates };
+  return { afterSales, newBusiness, lapseFollowUps, templates: TEMPLATES, settings, imports, backups, audit, drafts, clientUpdates };
 }

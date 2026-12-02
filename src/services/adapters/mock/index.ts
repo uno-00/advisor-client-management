@@ -2,7 +2,8 @@ import { mockUser } from '@/data/mock/seed';
 import { ApiError } from '@/services/http/errors';
 import type { Api } from '@/services/contracts';
 import type { Task } from '@/types';
-import { addDays, daysFromToday, todayManila } from '@/lib/manila';
+import type { AppointmentStatus } from '@/types/domain';
+import { addDays, daysFromToday, isValidISODate, todayManila } from '@/lib/manila';
 import { uid } from '@/lib/utils';
 import { mockSession, simulate } from './db';
 import { mockClients } from './clients';
@@ -10,7 +11,8 @@ import { mockPolicies } from './policies';
 import { mockPayments } from './payments';
 import { mockLapses } from './lapses';
 import { mockCelebrations } from './celebrations';
-import { mockAfterSales, mockDeliveries, mockReviews } from './servicing';
+import { mockAfterSales } from './servicing';
+import { invalid } from './common';
 import { mockNewBusiness, mockPipeline } from './sales';
 import { mockEmailCenter } from './emailCenter';
 import { mockReports } from './reports';
@@ -42,13 +44,27 @@ function findTask(id: string): Task {
   return t;
 }
 
-/** Ticks an appointment off (it took place), or back on. */
-const setAppointmentDone = (id: string, done: boolean) =>
+const CLOSED: AppointmentStatus[] = ['done', 'cancelled', 'no_show'];
+const STATUS_ACTIVITY: Record<AppointmentStatus, string> = { done: 'Completed', cancelled: 'Cancelled', no_show: 'No show', rescheduled: 'Rescheduled', scheduled: 'Reopened' };
+
+/** Sets what happened (same rules as the Laravel TaskService::setAppointmentStatus). */
+const setAppointmentStatus = (id: string, input: { status: AppointmentStatus; date?: string; time?: string }) =>
   simulate(() => {
     const a = getState().appointments.find((x) => x.id === id);
     if (!a) throw new ApiError({ status: 404, code: 'not_found', message: 'Appointment was not found.' });
-    a.completed = done || undefined;
-    if (done) pushActivity('task', `Completed ${a.type}: ${a.title}`);
+    if (input.status === 'rescheduled') {
+      const e: Record<string, string[]> = {};
+      if (!input.date || !isValidISODate(input.date)) e.date = ['Choose the new date.'];
+      else if (daysFromToday(input.date) < 0) e.date = ['Choose today or a future date.'];
+      if (input.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.time)) e.time = ['Enter a valid time.'];
+      if (Object.keys(e).length) throw invalid(e);
+      a.date = input.date!;
+      a.time = input.time || undefined;
+    }
+    const was = a.status ?? 'scheduled';
+    a.status = input.status;
+    a.completed = CLOSED.includes(input.status) || undefined;
+    if (was !== input.status) pushActivity('task', `${STATUS_ACTIVITY[input.status]} ${a.type}: ${a.title}`);
     return { ...a };
   }, 200);
 
@@ -165,8 +181,6 @@ export const mockApi: Api = {
   payments: mockPayments,
   lapses: mockLapses,
   celebrations: mockCelebrations,
-  reviews: mockReviews,
-  deliveries: mockDeliveries,
   afterSales: mockAfterSales,
   newBusiness: mockNewBusiness,
   pipeline: mockPipeline,
@@ -183,7 +197,7 @@ export const mockApi: Api = {
   appointments: {
     create: (input) =>
       simulate(() => {
-        const appt = { ...input, id: uid('a') };
+        const appt = { ...input, id: uid('a'), status: 'scheduled' as const };
         getState().appointments.push(appt);
         pushActivity('client', `${appt.type} scheduled with ${appt.clientName}`);
         return appt;
@@ -197,8 +211,9 @@ export const mockApi: Api = {
           .filter((a) => !q || `${a.title} ${a.clientName} ${a.type} ${a.detail ?? ''}`.toLowerCase().includes(q))
           .sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99').localeCompare(b.time ?? '99'));
       }, 150),
-    complete: (id) => setAppointmentDone(id, true),
-    reopen: (id) => setAppointmentDone(id, false),
+    complete: (id) => setAppointmentStatus(id, { status: 'done' }),
+    reopen: (id) => setAppointmentStatus(id, { status: 'scheduled' }),
+    setStatus: (id, input) => setAppointmentStatus(id, input),
     remove: (id) =>
       simulate(() => {
         const s = getState();

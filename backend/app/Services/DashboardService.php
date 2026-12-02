@@ -42,7 +42,7 @@ final class DashboardService
     {
         $days ??= $this->d->lapseThreshold();
 
-        return $this->d->liveInstallments()
+        return $this->d->dueInstallments()
             ->filter(fn ($i) => Premiums::isOverdue($i, $this->today) && Premiums::daysOverdue($i, $this->today) >= $days)
             ->pluck('policy_id')->unique()->count();
     }
@@ -58,7 +58,7 @@ final class DashboardService
         $monthStart = Manila::startOfMonth($today);
         $lastMonthEnd = Manila::addDays($monthStart, -1);
         $yearStart = substr($today, 0, 4).'-01-01';
-        $live = $this->d->liveInstallments();
+        $live = $this->d->dueInstallments();
         $active = $this->d->policies->filter(fn (Policy $p) => $p->isActive());
 
         $pending = $live->filter(function (Installment $i) use ($today) {
@@ -172,7 +172,7 @@ final class DashboardService
     {
         $today = $this->today;
         $drafts = $this->d->pendingDrafts()->whereNotNull('related_installment_id')->keyBy('related_installment_id');
-        $rows = $this->d->liveInstallments()
+        $rows = $this->d->dueInstallments()
             ->filter(function (Installment $i) use ($today, $windowDays) {
                 $s = Premiums::status($i, $today);
                 if ($s === 'paid' || $s === 'pending_verification') {

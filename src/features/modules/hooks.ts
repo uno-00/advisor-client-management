@@ -5,18 +5,16 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useEffect, useRef } from 'react';
 import { api, isLiveApi } from '@/services';
 import { invalidateCrmData } from '@/lib/invalidate';
-import type { DocumentCategory, OpportunityStage } from '@/types/domain';
+import type { AppointmentStatus, DocumentCategory, OpportunityStage } from '@/types/domain';
 import type {
-  AdvisorSettings, AfterSalesInput, ClientUpdateInput, CelebrationListParams, ComposeInput, DeliveryMethod, DeliveryStatus, DraftListParams, FollowUpInput, ImportRowInput, LapseListParams,
-  NewBusinessInput, NewBusinessStage, OpportunityInput, PaymentListParams, RecordPaymentInput, ReviewStatus, TaskListParams, TemplateInput,
+  AdvisorSettings, AfterSalesFilter, AfterSalesInput, AfterSalesStage, ClientUpdateInput, CelebrationListParams, ComposeInput, DraftListParams, FollowUpInput, ImportRowInput, LapseListParams,
+  NewBusinessInput, NewBusinessStage, OpportunityInput, PaymentListParams, RecordPaymentInput, TaskListParams, TemplateInput,
 } from '@/types/modules';
 
 export function useCrmMutation<TArg, TResult>(fn: (arg: TArg) => Promise<TResult>) {
   const qc = useQueryClient();
   return useMutation({ mutationFn: fn, onSuccess: () => invalidateCrmData(qc) });
 }
-
-type FileMeta = { name: string; sizeBytes: number; mimeType: string };
 
 /* ---- Premium Payments ---- */
 export const usePayments = (p: PaymentListParams) => useQuery({ queryKey: ['payments', 'list', p], queryFn: () => api.payments.list(p), placeholderData: keepPreviousData });
@@ -41,25 +39,15 @@ export const useSaveClientUpdate = () => useCrmMutation((input: ClientUpdateInpu
 export const useSendClientUpdate = () => useCrmMutation((id: string) => api.clientUpdates.send(id, { confirmed: true }));
 export const useRemoveClientUpdate = () => useCrmMutation((id: string) => api.clientUpdates.remove(id));
 
-/* ---- Policy Review ---- */
-export const useReviews = (p: { status?: ReviewStatus | 'all' | 'overdue'; q?: string }) => useQuery({ queryKey: ['reviews', p], queryFn: () => api.reviews.list(p), placeholderData: keepPreviousData });
-export const useScheduleReview = () => useCrmMutation(({ id, date }: { id: string; date: string }) => api.reviews.schedule(id, date));
-export const useCompleteReview = () => useCrmMutation(({ id, outcome, notes }: { id: string; outcome: string; notes?: string }) => api.reviews.complete(id, { outcome, notes }));
-export const useSkipReview = () => useCrmMutation(({ id, reason }: { id: string; reason: string }) => api.reviews.skip(id, reason));
-export const useReopenReview = () => useCrmMutation((id: string) => api.reviews.reopen(id));
-
-/* ---- Policy Delivery ---- */
-export const useDeliveries = (p: { status?: DeliveryStatus | 'all'; q?: string }) => useQuery({ queryKey: ['deliveries', p], queryFn: () => api.deliveries.list(p), placeholderData: keepPreviousData });
-export const useScheduleDelivery = () => useCrmMutation(({ id, date, method }: { id: string; date: string; method: DeliveryMethod }) => api.deliveries.schedule(id, { date, method }));
-export const useMarkDelivered = () => useCrmMutation(({ id, date }: { id: string; date: string }) => api.deliveries.markDelivered(id, date));
-export const useAttachSigned = () => useCrmMutation(({ id, file }: { id: string; file: FileMeta }) => api.deliveries.attachSigned(id, file));
-
-/* ---- After Sales ---- */
-export const useAfterSales = (p: { status?: 'open' | 'done' | 'all' | 'overdue'; q?: string }) => useQuery({ queryKey: ['afterSales', p], queryFn: () => api.afterSales.list(p), placeholderData: keepPreviousData });
+/* ---- After Sales (Policy Delivery included) ---- */
+export const useAfterSales = (p: { stage?: AfterSalesFilter; q?: string }) => useQuery({ queryKey: ['afterSales', p], queryFn: () => api.afterSales.list(p), placeholderData: keepPreviousData });
 export const useCreateAfterSales = () => useCrmMutation((input: AfterSalesInput) => api.afterSales.create(input));
-export const useCompleteAfterSales = () => useCrmMutation(({ id, notes }: { id: string; notes?: string }) => api.afterSales.complete(id, notes));
-export const useReopenAfterSales = () => useCrmMutation((id: string) => api.afterSales.reopen(id));
+export const useSetAfterSalesStage = () => useCrmMutation(({ id, stage, notes }: { id: string; stage: AfterSalesStage; notes?: string }) => api.afterSales.setStage(id, { stage, notes }));
 export const useRemoveAfterSales = () => useCrmMutation((id: string) => api.afterSales.remove(id));
+
+/* ---- Appointments/Meetings/Consultation ---- */
+export const useAppointments = (q?: string) => useQuery({ queryKey: ['appointments', q ?? ''], queryFn: () => api.appointments.list({ q }), placeholderData: keepPreviousData });
+export const useSetAppointmentStatus = () => useCrmMutation(({ id, ...input }: { id: string; status: AppointmentStatus; date?: string; time?: string }) => api.appointments.setStatus(id, input));
 
 /* ---- New Business ---- */
 export const useNewBusiness = (p: { stage?: NewBusinessStage | 'all'; q?: string }) => useQuery({ queryKey: ['newBusiness', p], queryFn: () => api.newBusiness.list(p), placeholderData: keepPreviousData });

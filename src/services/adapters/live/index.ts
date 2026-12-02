@@ -118,27 +118,10 @@ export const liveApi: Api = {
     prepareGreeting: (key) => post('/celebrations/greeting', { key }),
   },
 
-  reviews: {
-    list: (params) => get('/reviews', params),
-    create: (input) => post('/reviews', input),
-    schedule: (id, date) => post(`/reviews/${enc(id)}/schedule`, { date }),
-    complete: (id, input) => post(`/reviews/${enc(id)}/complete`, input),
-    skip: (id, reason) => post(`/reviews/${enc(id)}/skip`, { reason }),
-    reopen: (id) => post(`/reviews/${enc(id)}/reopen`),
-  },
-
-  deliveries: {
-    list: (params) => get('/deliveries', params),
-    schedule: (id, input) => post(`/deliveries/${enc(id)}/schedule`, input),
-    markDelivered: (id, date) => post(`/deliveries/${enc(id)}/delivered`, { date }),
-    attachSigned: (id, file) => post(`/deliveries/${enc(id)}/signed`, file),
-  },
-
   afterSales: {
     list: (params) => get('/after-sales', params),
     create: (input) => post('/after-sales', input),
-    complete: (id, notes) => post(`/after-sales/${enc(id)}/complete`, { notes }),
-    reopen: (id) => post(`/after-sales/${enc(id)}/reopen`),
+    setStage: (id, input) => post(`/after-sales/${enc(id)}/stage`, input),
     remove: (id) => del(`/after-sales/${enc(id)}`),
   },
 
@@ -195,6 +178,7 @@ export const liveApi: Api = {
     create: (input) => post('/appointments', input),
     complete: (id) => post(`/appointments/${enc(id)}/complete`),
     reopen: (id) => post(`/appointments/${enc(id)}/reopen`),
+    setStatus: (id, input) => post(`/appointments/${enc(id)}/status`, input),
     remove: (id) => del(`/appointments/${enc(id)}`),
   },
 

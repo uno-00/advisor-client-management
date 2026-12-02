@@ -278,7 +278,7 @@ final class FundProjectionService
         $step = Premiums::MODE_MONTHS[$p->mode] ?? 1;
         $invested = 0.0;
         $due = $old->paid_to_date->toDateString();
-        for ($i = 0; $due < $new->paid_to_date->toDateString() && $i < 600; $i++) {
+        for ($i = 0; $p->mode !== 'single' && $due < $new->paid_to_date->toDateString() && $i < 600; $i++) {
             $invested += $p->premium_cents / 100 * self::allocationPct($schedule, self::policyYear($issue, $due)) / 100;
             $due = Manila::addMonths($due, $step);
         }
@@ -296,7 +296,7 @@ final class FundProjectionService
     private function projection(Policy $p, array $schedule, int $startCents, string $today, int $paymentsCounted, Collection $weights, Collection $funds, array $charges): array
     {
         $issue = $p->issue_date->toDateString();
-        $paying = $p->isActive() && $p->premium_status === 'premium_paying';
+        $paying = $p->isActive() && $p->premium_status === 'premium_paying' && $p->mode !== 'single';
         $annualPremium = $paying ? Premiums::annual($p->premium_cents, $p->mode) : 0;
         $birth = $p->insured_relationship === 'self' ? $p->client?->birth_date?->toDateString() : $p->insured_birth_date?->toDateString();
 

@@ -6,6 +6,7 @@ import type { ImportJob, ImportPreview, ImportPreviewRow, ImportRowInput, Remind
 import { ageOn, daysFromToday, isValidISODate, todayManila } from '@/lib/manila';
 import { isPhMobile, normalizePhone } from '@/lib/phone';
 import { uid } from '@/lib/utils';
+import { CALENDLY_RE } from '@/lib/calendly';
 import { simulate } from './db';
 import { invalid } from './common';
 import { getState, pushActivity, pushAudit } from './store';
@@ -33,7 +34,7 @@ function previewRows(rows: ImportRowInput[]): ImportPreview {
     if (!r.phone.trim() && !r.email.trim()) messages.push('Provide a mobile number or an email.');
     if (r.phone.trim() && !isPhMobile(r.phone)) messages.push('Mobile number is not a valid PH mobile.');
     if (r.email.trim() && !EMAIL_RE.test(r.email.trim())) messages.push('Email is not valid.');
-    if (!['prospect', 'active', 'inactive'].includes(r.status)) messages.push('Status must be prospect, active or inactive.');
+    if (!['prospect', 'active', 'orphaned', 'inactive'].includes(r.status)) messages.push('Status must be prospect, active, orphaned or inactive.');
     if (r.birthDate) {
       if (!isValidISODate(r.birthDate) || daysFromToday(r.birthDate) >= 0) messages.push('Birth date must be a valid past date (YYYY-MM-DD).');
       else if (ageOn(r.birthDate) > 110) messages.push('Birth date looks wrong.');
@@ -69,8 +70,10 @@ export const mockSettings: SettingsApi = {
       if (!isPhMobile(profile.phone)) e.phone = ['Use a PH mobile number, e.g. 0917 123 4567.'];
       if (profile.agency.length > 80) e.agency = ['Keep it under 80 characters.'];
       if ((profile.licenseNo ?? '').length > 30) e.licenseNo = ['Keep it under 30 characters.'];
+      const calendly = (profile.calendlyUrl ?? '').trim();
+      if (calendly && (calendly.length > 255 || !CALENDLY_RE.test(calendly))) e.calendlyUrl = ['Paste your Calendly link, e.g. https://calendly.com/your-name/30min'];
       if (Object.keys(e).length) throw invalid(e);
-      getState().settings.profile = { name: profile.name.trim(), email: profile.email.trim().toLowerCase(), phone: normalizePhone(profile.phone), agency: profile.agency.trim(), licenseNo: profile.licenseNo?.trim() || undefined };
+      getState().settings.profile = { name: profile.name.trim(), email: profile.email.trim().toLowerCase(), phone: normalizePhone(profile.phone), agency: profile.agency.trim(), licenseNo: profile.licenseNo?.trim() || undefined, calendlyUrl: calendly || undefined };
       pushAudit('Updated profile', profile.email.trim());
     }, 300),
 
@@ -177,7 +180,7 @@ export const mockSettings: SettingsApi = {
   createBackup: () =>
     simulate(() => {
       const s = getState();
-      const json = JSON.stringify({ exportedAt: new Date().toISOString(), note: 'Demo data only', clients: s.clients, policies: s.policies, installments: s.installments, tasks: s.tasks, opportunities: s.opportunities, reviews: s.reviews, deliveries: s.deliveries, afterSales: s.afterSales, newBusiness: s.newBusiness, templates: s.templates }, null, 2);
+      const json = JSON.stringify({ exportedAt: new Date().toISOString(), note: 'Demo data only', clients: s.clients, policies: s.policies, installments: s.installments, tasks: s.tasks, opportunities: s.opportunities, appointments: s.appointments, afterSales: s.afterSales, newBusiness: s.newBusiness, templates: s.templates }, null, 2);
       const record = { id: uid('bk'), at: new Date().toISOString(), kind: 'manual' as const, sizeBytes: new Blob([json]).size };
       s.backups.unshift(record);
       pushAudit('Created manual backup', `${(record.sizeBytes / 1024).toFixed(0)} KB`);

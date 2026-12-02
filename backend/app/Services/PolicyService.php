@@ -246,7 +246,7 @@ final class PolicyService
             $e->add('productType', 'Choose a product type.');
         }
         if (! array_key_exists($in['mode'] ?? '', Premiums::MODE_MONTHS)) {
-            $e->add('mode', 'Choose a payment mode.');
+            $e->add('mode', 'Choose the billing frequency.');
         }
         if (! in_array($in['paymentMethod'] ?? '', self::METHODS, true)) {
             $e->add('paymentMethod', 'Choose a payment method.');
@@ -506,6 +506,13 @@ final class PolicyService
         if (! $p->isActive()) {
             return 0;
         }
+        if (! $p->owesPremiums()) {
+            // Fully paid, premium waived or single pay: no premiums are expected. Unpaid installments with nothing
+            // recorded on them are removed (they would show as overdue); any with a payment or follow-up stay as history.
+            self::untouched($p->installments())->delete();
+
+            return 0;
+        }
         $today = Manila::today();
         $issue = $p->issue_date->toDateString();
         $day = min((int) substr($issue, 8, 2), 28);
@@ -540,12 +547,16 @@ final class PolicyService
 
         // Only one upcoming installment: remove later ones made by the old 60-day rule, but only when nothing is
         // recorded on them (no payment, follow-up or email draft), so no history is ever lost.
-        $p->installments()->whereDate('due_date', '>', $due)
-            ->whereDoesntHave('payments')->whereDoesntHave('followUps')
-            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('email_messages')->whereColumn('email_messages.related_installment_id', 'installments.id'))
-            ->delete();
+        self::untouched($p->installments()->whereDate('due_date', '>', $due))->delete();
 
         return $made;
+    }
+
+    /** Installments with nothing recorded on them (no payment, follow-up or email draft) and not waived. */
+    private static function untouched($query)
+    {
+        return $query->where('waived', false)->whereDoesntHave('payments')->whereDoesntHave('followUps')
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('email_messages')->whereColumn('email_messages.related_installment_id', 'installments.id'));
     }
 
     /** Brings every active policy of the advisor up to date with the rolling schedule (runs when data is loaded). */
@@ -661,6 +672,8 @@ final class PolicyService
                     ->filter(fn (Installment $i) => Premiums::paid($i) === 0)
                     ->each(fn (Installment $i) => $i->update(['amount_cents' => $p->premium_cents]));
             }
+            // Fully paid, waived or single pay now: the schedule drops its unpaid installments (and vice versa).
+            self::generateInstallments($p);
             ActivityFeed::push($this->user, 'policy', 'Policy updated: '.$p->policy_number, $p->client_id);
         });
     }
@@ -702,7 +715,7 @@ final class PolicyService
         if ($err = Uploads::check($name, (int) ($in['sizeBytes'] ?? 0), $in['mimeType'] ?? null)) {
             Errors::fail('file', $err);
         }
-        if (! in_array($in['category'] ?? '', ['contract', 'application', 'illustration', 'receipt', 'other'], true)) {
+        if (! in_array($in['category'] ?? '', ['contract', 'application', 'illustration', 'receipt', 'signed_acknowledgement', 'other'], true)) {
             Errors::fail('category', 'Choose a category.');
         }
         $bytes = StoredFiles::decode($in['content'] ?? null, $name);

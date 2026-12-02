@@ -3,12 +3,12 @@
 namespace App\Services;
 
 use App\Models\AdvisorSetting;
+use App\Models\Appointment;
 use App\Models\AutomationLog;
 use App\Models\Client;
 use App\Models\EmailMessage;
 use App\Models\Installment;
 use App\Models\Policy;
-use App\Models\PolicyReview;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\Manila;
@@ -160,7 +160,7 @@ class AutomationService
             /** @var Installment $inst */
             $policy = $data->policies->get($inst->policy_id);
             $client = $policy ? $data->clients->get($policy->client_id) : null;
-            if (! $policy || ! $policy->isActive() || ! $client || $client->archived_at || $inst->waived || Premiums::balance($inst) <= 0) {
+            if (! $policy || ! $policy->owesPremiums() || ! $client || $client->archived_at || $inst->waived || Premiums::balance($inst) <= 0) {
                 continue;
             }
             $due = Premiums::dueDate($inst);
@@ -240,8 +240,8 @@ class AutomationService
         $drafts = EmailMessage::ownedBy($this->user)->whereNotNull('related_installment_id')->where('kind', 'premium_reminder')
             ->whereIn('status', ['pending_approval'])->get();
         foreach ($drafts as $d) {
-            $inst = Installment::query()->with('payments')->find($d->related_installment_id);
-            if (! $inst || $inst->waived || Premiums::balance($inst) <= 0) {
+            $inst = Installment::query()->with(['payments', 'policy'])->find($d->related_installment_id);
+            if (! $inst || $inst->waived || Premiums::balance($inst) <= 0 || ! $inst->policy?->owesPremiums()) {
                 $d->update(['status' => 'cancelled', 'rejected_reason' => 'Premium paid — reminder no longer needed']);
                 $this->claim('resolved', "resolved:{$d->id}", 'cancelled');
                 $this->counts['cancelled']++;
@@ -251,22 +251,20 @@ class AutomationService
 
     // ------------------------------------------------------------------ policy reviews
 
+    /** Reminder tasks before each Policy Review appointment (Appointments/Meetings/Consultation) that is still open. */
     private function reviews(array $rule): void
     {
-        $reviews = PolicyReview::query()->whereIn('status', ['to_schedule', 'scheduled'])
-            ->whereHas('policy', fn ($q) => $q->where('user_id', $this->user->id))->with('policy.client')->get();
-        foreach ($reviews as $r) {
-            $date = ($r->status === 'scheduled' && $r->scheduled_date ? $r->scheduled_date : $r->due_date)->toDateString();
+        $appts = Appointment::ownedBy($this->user)->where('type', 'Policy Review')->whereIn('status', ['scheduled', 'rescheduled'])
+            ->whereNotNull('client_id')->with('client')->get();
+        foreach ($appts as $a) {
+            $date = $a->date->toDateString();
             $stage = self::stage($rule, Manila::daysFromToday($date));
-            $c = $r->policy?->client;
+            $c = $a->client;
             if ($stage === null || ! $c || $c->archived_at) {
                 continue;
             }
-            if ($this->claim('review', "review:{$r->id}:{$date}", 'task')) {
-                $title = $r->status === 'scheduled'
-                    ? 'Policy review with '.ClientService::fullName($c)." ({$r->policy->policy_number})"
-                    : 'Schedule the policy review of '.ClientService::fullName($c)." ({$r->policy->policy_number}) — due ".EmailService::formatDate($date);
-                $this->task($c, $title, $date, 'Medium', 'Policy Review');
+            if ($this->claim('review', "appt-review:{$a->id}:{$date}", 'task')) {
+                $this->task($c, 'Policy review with '.ClientService::fullName($c).' on '.EmailService::formatDate($date).": {$a->title}", $date, 'Medium', 'Policy Review');
             }
         }
     }

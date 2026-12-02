@@ -10,12 +10,18 @@ use App\Models\Installment;
  */
 final class Premiums
 {
-    public const MODE_MONTHS = ['monthly' => 1, 'quarterly' => 3, 'semi_annual' => 6, 'annual' => 12];
+    /** Billing frequencies. "single" (Single Pay Premium) is paid once, at issue: it has no premium schedule. */
+    public const MODE_MONTHS = ['monthly' => 1, 'quarterly' => 3, 'semi_annual' => 6, 'annual' => 12, 'single' => 12];
 
     public const MODE_PER_YEAR = ['monthly' => 12, 'quarterly' => 4, 'semi_annual' => 2, 'annual' => 1];
 
+    /** Annualized premium (APE). A single premium counts at 10% (the usual APE rule for single-pay plans). */
     public static function annual(int $installmentCents, string $mode): int
     {
+        if ($mode === 'single') {
+            return intdiv($installmentCents, 10);
+        }
+
         return $installmentCents * (self::MODE_PER_YEAR[$mode] ?? 1);
     }
 

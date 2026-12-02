@@ -2,11 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\AfterSale;
 use App\Models\Client;
-use App\Models\Policy;
-use App\Models\PolicyDelivery;
-use App\Models\PolicyReview;
 use App\Models\User;
 use App\Support\Errors;
 use App\Support\Manila;
@@ -14,17 +10,13 @@ use App\Support\Premiums;
 
 /**
  * The Calendar page: everything with a date, for a range of days (a month view asks for up to 6 weeks) —
- * appointments, tasks, premiums still to pay, client birthdays, policy anniversaries, policy reviews, deliveries and
- * after-sales follow-ups. Same rules as their own pages (e.g. a premium is "overdue" exactly as in Premium Payments).
+ * appointments (policy reviews and consultations included), tasks, premiums still to pay, client birthdays and policy
+ * anniversaries (after-sales follow-ups have a status stage, not a date). Same rules as their own pages (e.g. a premium
+ * is "overdue" exactly as in Premium Payments).
  */
 final class CalendarService
 {
     public const MAX_DAYS = 62;
-
-    private const AFTER_SALES = [
-        'welcome_call' => 'Welcome call', 'thank_you' => 'Thank-you note', 'check_in' => 'Check-in',
-        'service_request' => 'Service request', 'customer_info_update' => 'Customer info update', 'claim_assistance' => 'Claim assistance',
-    ];
 
     private readonly AdvisorData $d;
 
@@ -49,13 +41,14 @@ final class CalendarService
 
         foreach ($this->d->appointments() as $a) {
             $iso = $a->date->toDateString();
+            $closed = in_array($a->status, TaskService::CLOSED_STATUSES, true);
             if ($in($iso)) {
-                // Opens in the Calendar itself (details, link to the client, delete): there is no list of appointments elsewhere.
+                // Opens in the Calendar itself (details, status, link to the client, delete).
                 $events[] = ['id' => "appt-{$a->id}", 'kind' => 'appointment', 'date' => $iso, 'time' => $a->time ? substr((string) $a->time, 0, 5) : null,
                     'title' => $a->title, 'detail' => $a->type.($a->detail ? " · {$a->detail}" : ''), 'clientName' => $name($a->client, $a->contact_name),
-                    'clientId' => $a->client ? (string) $a->client->id : null, 'appointmentId' => (string) $a->id, 'appointmentType' => $a->type,
+                    'clientId' => $a->client ? (string) $a->client->id : null, 'appointmentId' => (string) $a->id, 'appointmentType' => $a->type, 'appointmentStatus' => $a->status,
                     'notes' => $a->detail, 'href' => $a->client ? "/clients/{$a->client->id}" : '/calendar?day='.$iso,
-                    'done' => $a->completed_at !== null, 'overdue' => $a->completed_at === null && $iso < $today];
+                    'done' => $closed, 'overdue' => ! $closed && $iso < $today];
             }
         }
 
@@ -72,7 +65,7 @@ final class CalendarService
             }
         }
 
-        foreach ($this->d->liveInstallments() as $i) {
+        foreach ($this->d->dueInstallments() as $i) {
             $iso = Premiums::dueDate($i);
             if ($in($iso) && ! $i->waived && Premiums::balance($i) > 0) {
                 $p = $i->policy;
@@ -108,36 +101,6 @@ final class CalendarService
                     $events[] = ['id' => "anniv-{$p->id}-{$y}", 'kind' => 'anniversary', 'date' => $iso, 'title' => $count.self::ordinal($count).' policy anniversary',
                         'detail' => "{$p->product_name} · {$p->policy_number}", 'clientName' => $name($p->client), 'href' => "/policies/{$p->id}"];
                 }
-            }
-        }
-
-        $policyIds = $this->d->policies->keys();
-        $policy = fn (int $id): ?Policy => $this->d->policies->get($id);
-        foreach (PolicyReview::query()->whereIn('policy_id', $policyIds)->whereIn('status', ['to_schedule', 'scheduled'])->get() as $r) {
-            $scheduled = $r->status === 'scheduled' && $r->scheduled_date;
-            $iso = ($scheduled ? $r->scheduled_date : $r->due_date)->toDateString();
-            $p = $policy($r->policy_id);
-            if ($in($iso) && $p) {
-                $events[] = ['id' => "review-{$r->id}", 'kind' => 'review', 'date' => $iso, 'title' => ($scheduled ? 'Policy review' : 'Policy review due').' · '.$p->policy_number,
-                    'detail' => $scheduled ? 'Scheduled' : 'Not scheduled yet', 'clientName' => $name($p->client), 'href' => '/policy-review',
-                    'overdue' => ! $scheduled && $iso < $today];
-            }
-        }
-
-        foreach (PolicyDelivery::query()->whereIn('policy_id', $policyIds)->where('status', 'scheduled')->whereNotNull('scheduled_date')->get() as $dl) {
-            $iso = $dl->scheduled_date->toDateString();
-            $p = $policy($dl->policy_id);
-            if ($in($iso) && $p) {
-                $events[] = ['id' => "delivery-{$dl->id}", 'kind' => 'delivery', 'date' => $iso, 'title' => 'Policy delivery · '.$p->policy_number,
-                    'detail' => $p->product_name, 'clientName' => $name($p->client), 'href' => '/policy-delivery'];
-            }
-        }
-
-        foreach (AfterSale::ownedBy($this->d->user)->where('status', 'open')->get() as $s) {
-            $iso = $s->due_date->toDateString();
-            if ($in($iso)) {
-                $events[] = ['id' => "after-{$s->id}", 'kind' => 'after_sales', 'date' => $iso, 'title' => self::AFTER_SALES[$s->type] ?? 'After-sales follow-up',
-                    'detail' => $s->notes ?: null, 'clientName' => $name($this->d->clients->get($s->client_id)), 'href' => '/after-sales', 'overdue' => $iso < $today];
             }
         }
 

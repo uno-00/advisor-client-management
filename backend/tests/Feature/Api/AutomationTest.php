@@ -169,8 +169,11 @@ class AutomationTest extends TestCase
         $this->setUpAdvisor();
         Mail::fake();
         $c = $this->client('Rosa', 'rosa@example.com');
-        $p = $this->policy($c);
-        $p->reviews()->create(['due_date' => '2026-12-02', 'status' => 'to_schedule']);
+        $this->policy($c);
+        // A Policy Review appointment gets a reminder task; a cancelled one does not.
+        $this->postJson('/api/v1/appointments', ['type' => 'Policy Review', 'clientName' => 'Rosa '.$c->last_name, 'title' => 'Policy review', 'date' => '2026-12-02'])->assertCreated();
+        $off = $this->postJson('/api/v1/appointments', ['type' => 'Policy Review', 'clientName' => 'Rosa '.$c->last_name, 'title' => 'Second review', 'date' => '2026-12-02'])->json('data.id');
+        $this->postJson("/api/v1/appointments/{$off}/status", ['status' => 'cancelled'])->assertOk();
 
         // An email the advisor approved and scheduled for today is sent by the automation.
         $draft = $this->postJson('/api/v1/email/drafts', ['clientIds' => [(string) $c->id], 'subject' => 'Hello', 'body' => 'Hi {{first_name}}'])->json('data.0');

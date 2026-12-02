@@ -2,49 +2,21 @@
 // money is integer centavos.
 import type { ProductType } from '@/types/domain';
 
-/* ---- Policy Review ---- */
-export type ReviewStatus = 'to_schedule' | 'scheduled' | 'completed' | 'skipped';
-export interface PolicyReview {
-  id: string;
-  policyId: string;
-  clientId: string;
-  /** Target date, normally the policy anniversary. */
-  dueDate: string;
-  status: ReviewStatus;
-  scheduledDate?: string;
-  completedDate?: string;
-  outcome?: string;
-  notes?: string;
-}
-
-/* ---- Policy Delivery ---- */
-export type DeliveryStatus = 'for_delivery' | 'scheduled' | 'delivered' | 'signed_returned';
-export type DeliveryMethod = 'in_person' | 'courier' | 'email';
-export interface PolicyDelivery {
-  id: string;
-  policyId: string;
-  clientId: string;
-  status: DeliveryStatus;
-  method: DeliveryMethod;
-  scheduledDate?: string;
-  deliveredDate?: string;
-  signedDocumentName?: string;
-  /** Opens the stored signed form (only when the file itself was saved). */
-  signedDocumentUrl?: string;
-  notes?: string;
-}
-
-/* ---- After Sales ---- */
-export type AfterSalesType = 'welcome_call' | 'thank_you' | 'check_in' | 'service_request' | 'customer_info_update' | 'claim_assistance';
+/* ---- After Sales (Policy Delivery is one of its types; policy reviews are appointments) ---- */
+export type AfterSalesType = 'welcome_call' | 'thank_you' | 'check_in' | 'policy_delivery' | 'customer_info_update' | 'claim_assistance';
+/** Status Stage, in order. "completed" closes the follow-up. */
+export type AfterSalesStage = 'initial_email' | 'outstanding_requirement' | 'pending' | 'completed';
 export interface AfterSalesRecord {
   id: string;
+  /** The policy insured (one of the advisor's clients). */
   clientId: string;
   policyId?: string;
   type: AfterSalesType;
-  status: 'open' | 'done';
-  dueDate: string;
+  stage: AfterSalesStage;
   completedDate?: string;
   notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 /* ---- New Business ---- */
@@ -102,7 +74,7 @@ export interface ReminderRule {
   days: number[];
 }
 export interface AdvisorSettings {
-  profile: { name: string; email: string; phone: string; agency: string; licenseNo?: string };
+  profile: { name: string; email: string; phone: string; agency: string; licenseNo?: string; /** Calendly scheduling link the advisor can put in emails. */ calendlyUrl?: string };
   automation: {
     birthdays: ReminderRule;
     anniversaries: ReminderRule;
@@ -173,7 +145,7 @@ export interface AuditEntry {
 /* =====================================================================================================
  * API shapes (rows are enriched with names so screens never join data themselves)
  * ===================================================================================================== */
-import type { Payment, PaymentMethod, PremiumStatus, EmailDraft, Opportunity, OpportunityStage, ClientStatus, PolicyStatus } from '@/types/domain';
+import type { AppointmentStatus, Payment, PaymentMethod, PremiumStatus, EmailDraft, Opportunity, OpportunityStage, ClientStatus, PolicyStatus } from '@/types/domain';
 import type { Task, TaskCategory, TaskPriority } from '@/types';
 import type { Paginated } from '@/types/clients';
 
@@ -279,29 +251,20 @@ export interface FollowUpInput {
 }
 
 /* ---- Servicing ---- */
-export interface ReviewRow extends PolicyReview {
-  clientName: string;
-  policyNumber: string;
-  productName: string;
-  overdue: boolean;
-}
-export interface DeliveryRow extends PolicyDelivery {
-  clientName: string;
-  policyNumber: string;
-  productName: string;
-}
 export interface AfterSalesRow extends AfterSalesRecord {
   clientName: string;
   policyNumber?: string;
-  overdue: boolean;
+  productName?: string;
 }
 export interface AfterSalesInput {
   clientId: string;
   policyId?: string;
   type: AfterSalesType;
-  dueDate: string;
+  stage: AfterSalesStage;
   notes?: string;
 }
+/** `open`: every stage except completed. */
+export type AfterSalesFilter = AfterSalesStage | 'open' | 'all';
 
 /* ---- Sales ---- */
 export interface NewBusinessRow extends NewBusinessCase {
@@ -516,7 +479,7 @@ export interface MessageThread extends ConversationThread {
 
 // ---- Calendar (everything with a date) ----
 
-export type CalendarKind = 'appointment' | 'task' | 'premium' | 'birthday' | 'anniversary' | 'review' | 'delivery' | 'after_sales';
+export type CalendarKind = 'appointment' | 'task' | 'premium' | 'birthday' | 'anniversary';
 
 export interface CalendarEvent {
   id: string;
@@ -533,6 +496,7 @@ export interface CalendarEvent {
   /** Appointments only: they open in the Calendar (details, delete) */
   appointmentId?: string;
   appointmentType?: string;
+  appointmentStatus?: AppointmentStatus;
   notes?: string;
   /** Where to open it */
   href: string;

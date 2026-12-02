@@ -7,7 +7,7 @@ export const METHOD_LABEL: Record<PaymentMethod, string> = { credit_card: 'Credi
 export const PREMIUM_PAYING_LABEL: Record<PremiumPayingStatus, string> = { premium_paying: 'Premium paying', fully_paid: 'Fully paid', premium_holiday: 'Premium holiday', waived: 'Premium waived' };
 export const DESIGNATION_LABEL: Record<BeneficiaryDesignation, string> = { primary: 'Primary', secondary: 'Secondary' };
 export const POLICY_TONE: Record<PolicyStatus, BadgeTone> = { in_force: 'success', reinstated: 'success', pending: 'warning', lapsed: 'danger', surrendered: 'neutral', matured: 'neutral', cancelled: 'neutral', declined: 'neutral' };
-export const POLICY_DOC_LABEL: Record<PolicyDocumentCategory, string> = { contract: 'Policy contract', application: 'Application', illustration: 'Illustration', receipt: 'Receipt', other: 'Other' };
+export const POLICY_DOC_LABEL: Record<PolicyDocumentCategory, string> = { contract: 'Policy contract', application: 'Application', illustration: 'Illustration', receipt: 'Receipt', signed_acknowledgement: 'Signed acknowledgement', other: 'Other' };
 export const INSURED_LABEL: Record<InsuredRelationship, string> = { self: 'The owner (self)', spouse: 'Spouse', child: 'Child', parent: 'Parent', sibling: 'Sibling', other: 'Other' };
 
 /** Plain-language effect of moving to each status, shown before the advisor confirms. */

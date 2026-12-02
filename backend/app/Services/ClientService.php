@@ -32,6 +32,20 @@ final class ClientService
 {
     public const FIRST_ISSUE_YEAR = 2015;
 
+    /** Orphaned clients (inherited from an advisor who left) can have policies from before the advisor started. */
+    public const ORPHANED_FIRST_ISSUE_YEAR = 1980;
+
+    public const STATUSES = ['prospect', 'active', 'orphaned', 'inactive'];
+
+    /** Earliest issue year for this client: 2015 (orphaned: 1980); a year already saved for the client always counts. */
+    public static function firstIssueYear(string $status, ?Client $existing = null): int
+    {
+        $base = $status === 'orphaned' ? self::ORPHANED_FIRST_ISSUE_YEAR : self::FIRST_ISSUE_YEAR;
+        $saved = $existing && $existing->status !== 'prospect' ? $existing->client_since?->year : null;
+
+        return $saved ? min($base, $saved) : $base;
+    }
+
     public function __construct(private readonly User $user) {}
 
     public function find(int|string $id): Client
@@ -230,7 +244,7 @@ final class ClientService
     // ------------------------------------------------------------------ writes
 
     /** Server-side re-validation (never trust the form). Keys match the frontend's fields. */
-    private function validate(array $in): void
+    private function validate(array $in, ?Client $existing = null): void
     {
         $e = new Errors;
         $first = trim((string) ($in['firstName'] ?? ''));
@@ -259,7 +273,7 @@ final class ClientService
         if ($email !== '' && ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $e->add('email', 'Enter a valid email address.');
         }
-        if (! in_array($status, ['prospect', 'active', 'inactive'], true)) {
+        if (! in_array($status, self::STATUSES, true)) {
             $e->add('status', 'Choose a valid status.');
         }
         if ($birth !== '') {
@@ -288,8 +302,8 @@ final class ClientService
         if ($status !== 'prospect' && $since) {
             if (! Manila::isValidDate($since) || Manila::daysFromToday($since) > 0) {
                 $e->add('clientSince', 'The issue year can’t be in the future.');
-            } elseif ($since < self::FIRST_ISSUE_YEAR.'-01-01') {
-                $e->add('clientSince', 'The issue year can go back to '.self::FIRST_ISSUE_YEAR.' at the earliest.');
+            } elseif ($since < ($first = self::firstIssueYear($status, $existing)).'-01-01') {
+                $e->add('clientSince', "The issue year can go back to {$first} at the earliest.");
             }
         }
         foreach (['sex' => ['male', 'female', 'other'], 'civilStatus' => ['single', 'married', 'widowed', 'separated', 'other'], 'incomeBand' => ['below_20k', '20k_50k', '50k_100k', '100k_250k', 'above_250k']] as $f => $allowed) {
@@ -418,7 +432,7 @@ final class ClientService
 
     public function update(Client $c, array $in): void
     {
-        $this->validate($in);
+        $this->validate($in, $c);
         $phone = Phone::normalize($in['phone'] ?? '');
         if ($phone !== '') {
             $clash = collect($this->duplicates($in, $c->id))->first(fn ($d) => Phone::normalize($d['phone']) === $phone);

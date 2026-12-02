@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { dayOffset, setClock } from '@/lib/manila';
+import { dayOffset, setClock, todayManila } from '@/lib/manila';
 import { ApiError } from '@/services/http/errors';
 import { mockApi as api } from './index';
 import { getState, resetStore } from './store';
@@ -88,6 +88,16 @@ describe('Anticipated Lapses (flag only)', () => {
     expect(getState().policies.find((p) => p.id === row.policyId)!.status).toBe('in_force');
   });
 
+  it('fully paid, premium-waived and single-pay policies are never anticipated lapses', async () => {
+    const rows = await api.lapses.list();
+    const [a, b] = rows;
+    getState().policies.find((p) => p.id === a.policyId)!.premiumStatus = 'fully_paid';
+    getState().policies.find((p) => p.id === b.policyId)!.mode = 'single';
+    const after = await api.lapses.list();
+    expect(after.some((r) => r.policyId === a.policyId || r.policyId === b.policyId)).toBe(false);
+    expect((await api.system.status()).anticipatedLapses).toBe(after.length);
+  });
+
   it('a lower threshold in Settings widens the list', async () => {
     const before = (await api.lapses.list()).length;
     const s = await api.settings.get();
@@ -120,52 +130,46 @@ describe('Birthdays & Anniversaries', () => {
   });
 });
 
-describe('Policy Review', () => {
-  it('schedules, completes and reopens with rules', async () => {
-    const r = (await api.reviews.list({ status: 'to_schedule' }))[0];
-    expect((await fails(api.reviews.schedule(r.id, dayOffset(-1)))).errors.date).toBeTruthy();
-    await api.reviews.schedule(r.id, dayOffset(2));
-    expect((await fails(api.reviews.complete(r.id, { outcome: '' }))).errors.outcome).toBeTruthy();
-    await api.reviews.complete(r.id, { outcome: 'Coverage adequate' });
-    const done = (await api.reviews.list()).find((x) => x.id === r.id)!;
-    expect(done.status).toBe('completed');
-    expect((await fails(api.reviews.skip(r.id, 'no longer needed'))).rule).toBe('BR-REV-01');
-    await api.reviews.reopen(r.id);
-    expect((await api.reviews.list()).find((x) => x.id === r.id)!.status).toBe('to_schedule');
-  });
-
-  it('flags overdue reviews and blocks a second open review for the same policy', async () => {
-    expect((await api.reviews.list({ status: 'overdue' })).length).toBeGreaterThan(0);
-    const open = (await api.reviews.list({ status: 'to_schedule' }))[0];
-    expect((await fails(api.reviews.create({ policyId: open.policyId, dueDate: dayOffset(10) }))).errors.policyId[0]).toMatch(/open review/);
-  });
-});
-
-describe('Policy Delivery', () => {
-  it('moves for delivery → scheduled → delivered → signed, in order', async () => {
-    const d = (await api.deliveries.list({ status: 'for_delivery' }))[0];
-    expect((await fails(api.deliveries.attachSigned(d.id, { name: 'a.pdf', sizeBytes: 10, mimeType: 'application/pdf' }))).rule).toBe('BR-DLV-02');
-    await api.deliveries.schedule(d.id, { date: dayOffset(1), method: 'in_person' });
-    expect((await fails(api.deliveries.markDelivered(d.id, dayOffset(3)))).errors.date).toBeTruthy();
-    await api.deliveries.markDelivered(d.id, dayOffset(0));
-    expect((await fails(api.deliveries.attachSigned(d.id, { name: 'bad.exe.pdf', sizeBytes: 10, mimeType: 'application/pdf' }))).errors.file).toBeTruthy();
-    await api.deliveries.attachSigned(d.id, { name: 'signed.pdf', sizeBytes: 1000, mimeType: 'application/pdf' });
-    expect((await api.deliveries.list()).find((x) => x.id === d.id)).toMatchObject({ status: 'signed_returned', signedDocumentName: 'signed.pdf' });
+describe('Appointments/Meetings/Consultation', () => {
+  it('sets done, cancelled, no-show and reschedule (with a new date); closed ones count as completed', async () => {
+    const appt = await api.appointments.create({ type: 'Consultation', clientName: 'Gina Someone', title: 'Retirement consultation', date: dayOffset(1), time: '09:30' });
+    expect(appt.status).toBe('scheduled');
+    expect((await fails(api.appointments.setStatus(appt.id, { status: 'rescheduled' }))).errors.date).toBeTruthy();
+    expect((await fails(api.appointments.setStatus(appt.id, { status: 'rescheduled', date: dayOffset(-1) }))).errors.date).toBeTruthy();
+    const moved = await api.appointments.setStatus(appt.id, { status: 'rescheduled', date: dayOffset(5), time: '14:00' });
+    expect(moved).toMatchObject({ status: 'rescheduled', date: dayOffset(5), time: '14:00' });
+    expect(moved.completed).toBeFalsy();
+    for (const status of ['cancelled', 'no_show', 'done'] as const) {
+      expect(await api.appointments.setStatus(appt.id, { status })).toMatchObject({ status, completed: true });
+    }
+    expect(await api.appointments.reopen(appt.id)).toMatchObject({ status: 'scheduled' });
   });
 });
 
 describe('After Sales', () => {
-  it('creates, completes, reopens and removes follow-ups with validation', async () => {
+  it('creates follow-ups with a status stage, moves them through the stages and removes them', async () => {
     const policy = getState().policies[0];
-    expect((await fails(api.afterSales.create({ clientId: 'nope', type: 'check_in', dueDate: dayOffset(1) }))).errors.clientId).toBeTruthy();
-    expect((await fails(api.afterSales.create({ clientId: policy.ownerId, policyId: getState().policies.find((p) => p.ownerId !== policy.ownerId)!.id, type: 'check_in', dueDate: dayOffset(1) }))).errors.policyId).toBeTruthy();
-    const { id } = await api.afterSales.create({ clientId: policy.ownerId, policyId: policy.id, type: 'check_in', dueDate: dayOffset(-1), notes: 'Annual check-in' });
-    expect((await api.afterSales.list({ status: 'overdue' })).some((a) => a.id === id)).toBe(true);
-    await api.afterSales.complete(id, 'Done by phone');
-    expect((await fails(api.afterSales.complete(id))).rule).toBe('BR-AFS-01');
-    await api.afterSales.reopen(id);
+    expect((await fails(api.afterSales.create({ clientId: 'nope', type: 'check_in', stage: 'initial_email' }))).errors.clientId).toBeTruthy();
+    expect((await fails(api.afterSales.create({ clientId: policy.ownerId, policyId: getState().policies.find((p) => p.ownerId !== policy.ownerId)!.id, type: 'check_in', stage: 'initial_email' }))).errors.policyId).toBeTruthy();
+    const { id } = await api.afterSales.create({ clientId: policy.ownerId, policyId: policy.id, type: 'policy_delivery', stage: 'initial_email', notes: 'Contract received' });
+    expect((await api.afterSales.list({ stage: 'initial_email' })).some((a) => a.id === id)).toBe(true);
+    await api.afterSales.setStage(id, { stage: 'outstanding_requirement', notes: 'Waiting for the signed acknowledgement' });
+    expect((await api.afterSales.list({ stage: 'open' })).find((a) => a.id === id)).toMatchObject({ stage: 'outstanding_requirement', notes: 'Waiting for the signed acknowledgement' });
+    await api.afterSales.setStage(id, { stage: 'completed' });
+    const done = (await api.afterSales.list({ stage: 'completed' })).find((a) => a.id === id)!;
+    expect(done.completedDate).toBe(todayManila());
+    expect((await api.afterSales.list({ stage: 'open' })).some((a) => a.id === id)).toBe(false);
+    expect((await fails(api.afterSales.setStage(id, { stage: 'overdue' as never }))).errors.stage).toBeTruthy();
     await api.afterSales.remove(id);
     expect((await api.afterSales.list()).some((a) => a.id === id)).toBe(false);
+  });
+
+  it('opens a Policy Delivery follow-up when a policy is put in force', async () => {
+    const owner = getState().clients.find((c) => c.status === 'active')!;
+    const { id } = await api.policies.create({ ownerId: owner.id, policyNumber: 'PD-990001', productName: 'Whole Life Protect', productType: 'life', status: 'in_force', issueDate: dayOffset(-3), premiumCents: 2_000_00, mode: 'monthly', paymentMethod: 'gcash', insured: { name: 'Self', relationship: 'self' }, beneficiaries: [] });
+    const rows = (await api.afterSales.list({ stage: 'open' })).filter((a) => a.policyId === id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ type: 'policy_delivery', stage: 'initial_email' });
   });
 });
 
@@ -419,10 +423,12 @@ describe('Client updates (one message to many clients)', () => {
 });
 
 describe('After Sales types', () => {
-  it('uses "customer info update" instead of "beneficiary update"', () => {
+  it('uses "customer info update" instead of "beneficiary update", and "Policy Delivery" instead of "service request"', () => {
     const types = new Set(getState().afterSales.map((a) => a.type as string));
     expect(types.has('beneficiary_update')).toBe(false);
+    expect(types.has('service_request')).toBe(false);
     expect(types.has('customer_info_update')).toBe(true);
+    expect(types.has('policy_delivery')).toBe(true);
   });
 });
 

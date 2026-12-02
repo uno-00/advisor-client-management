@@ -93,6 +93,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/appointments', [TaskController::class, 'storeAppointment']);
     Route::post('/appointments/{id}/complete', [TaskController::class, 'completeAppointment'])->whereNumber('id');
     Route::post('/appointments/{id}/reopen', [TaskController::class, 'reopenAppointment'])->whereNumber('id');
+    Route::post('/appointments/{id}/status', [TaskController::class, 'appointmentStatus'])->whereNumber('id');
     Route::delete('/appointments/{id}', [TaskController::class, 'destroyAppointment'])->whereNumber('id');
 
     // Email Center (nothing is sent without approval), Greetings, Anticipated Lapses (flag-only)
@@ -128,22 +129,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Servicing, sales, client updates, reports, settings
     Route::controller(WorkspaceController::class)->group(function () {
-        Route::get('/reviews', 'reviews');
-        Route::post('/reviews', 'createReview');
-        Route::post('/reviews/{id}/schedule', 'scheduleReview')->whereNumber('id');
-        Route::post('/reviews/{id}/complete', 'completeReview')->whereNumber('id');
-        Route::post('/reviews/{id}/skip', 'skipReview')->whereNumber('id');
-        Route::post('/reviews/{id}/reopen', 'reopenReview')->whereNumber('id');
-
-        Route::get('/deliveries', 'deliveries');
-        Route::post('/deliveries/{id}/schedule', 'scheduleDelivery')->whereNumber('id');
-        Route::post('/deliveries/{id}/delivered', 'markDelivered')->whereNumber('id');
-        Route::post('/deliveries/{id}/signed', 'attachSigned')->whereNumber('id');
-
         Route::get('/after-sales', 'afterSales');
         Route::post('/after-sales', 'createAfterSale');
-        Route::post('/after-sales/{id}/complete', 'completeAfterSale')->whereNumber('id');
-        Route::post('/after-sales/{id}/reopen', 'reopenAfterSale')->whereNumber('id');
+        Route::post('/after-sales/{id}/stage', 'setAfterSaleStage')->whereNumber('id');
         Route::delete('/after-sales/{id}', 'removeAfterSale')->whereNumber('id');
 
         Route::get('/new-business', 'cases');

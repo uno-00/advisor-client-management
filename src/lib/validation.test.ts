@@ -47,10 +47,14 @@ describe('quickTaskSchema (3–120 char title)', () => {
 });
 
 describe('quickEventSchema', () => {
-  const base = { type: 'Meeting', clientName: 'Maria Santos', title: 'Review', date: dayOffset(1), detail: '' };
+  const base = { type: 'Meeting', clientName: 'Maria Santos', title: 'Review', date: dayOffset(1), time: '', detail: '' };
   it('accepts today and future', () => {
     expect(quickEventSchema.safeParse({ ...base, date: dayOffset(0) }).success).toBe(true);
     expect(quickEventSchema.safeParse(base).success).toBe(true);
+  });
+  it('takes an optional time, but only a real one', () => {
+    expect(quickEventSchema.safeParse({ ...base, time: '14:30' }).success).toBe(true);
+    expect(errorOf(quickEventSchema.safeParse({ ...base, time: '25:00' }), 'time')).toMatch(/valid time/);
   });
   it('rejects past appointments', () => {
     expect(errorOf(quickEventSchema.safeParse({ ...base, date: dayOffset(-1) }), 'date')).toMatch(/past/);

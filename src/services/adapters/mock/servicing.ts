@@ -1,169 +1,54 @@
-// Mock Servicing APIs: Policy Review, Policy Delivery, After Sales.
-import type { AfterSalesApi, DeliveriesApi, ReviewsApi } from '@/services/contracts';
-import type { AfterSalesRow, DeliveryRow, ReviewRow } from '@/types/modules';
-import { daysFromToday, isValidISODate, todayManila } from '@/lib/manila';
+// Mock Servicing API: After Sales (Policy Delivery is one of its types). Same rules as the Laravel ServicingService.
+import type { AfterSalesApi } from '@/services/contracts';
+import type { AfterSalesRecord, AfterSalesRow, AfterSalesStage, AfterSalesType } from '@/types/modules';
+import type { Policy } from '@/types/domain';
+import { todayManila } from '@/lib/manila';
 import { isActivePolicy } from '@/lib/policyRules';
-import { validateUpload } from '@/lib/files';
 import { uid } from '@/lib/utils';
 import { simulate } from './db';
-import { clientById, clientName, invalid, notFound, policyById, rule } from './common';
+import { clientById, clientName, invalid, notFound, policyById } from './common';
 import { getState, pushActivity } from './store';
 
-const touch = (clientId: string) => {
-  const c = clientById(clientId);
-  if (c) c.lastContactedAt = todayManila();
-};
+export const AFTER_SALES_TYPES: AfterSalesType[] = ['welcome_call', 'thank_you', 'check_in', 'policy_delivery', 'customer_info_update', 'claim_assistance'];
+export const AFTER_SALES_STAGES: AfterSalesStage[] = ['initial_email', 'outstanding_requirement', 'pending', 'completed'];
 
-/* ------------------------------ Policy Review ------------------------------ */
-const reviewOverdue = (r: { status: string; dueDate: string; scheduledDate?: string }) => (r.status === 'to_schedule' || r.status === 'scheduled') && (r.scheduledDate ?? r.dueDate) < todayManila();
+const now = () => new Date().toISOString();
 
-function toReviewRow(r: ReturnType<typeof getState>['reviews'][number]): ReviewRow {
-  const p = policyById(r.policyId);
-  return { ...r, clientName: clientName(r.clientId), policyNumber: p?.policyNumber ?? '—', productName: p?.productName ?? '', overdue: reviewOverdue(r) };
+/**
+ * Policy Delivery: a follow-up is opened for every policy once it is in force (stage "Initial Email"), unless it already
+ * has one. `delivered`: delivered long ago (Import PDF), so it starts as completed.
+ */
+export function ensureDelivery(p: Policy, delivered = false) {
+  const s = getState();
+  if (!isActivePolicy(p.status) || s.afterSales.some((a) => a.policyId === p.id && a.type === 'policy_delivery')) return;
+  s.afterSales.unshift({
+    id: uid('as'),
+    clientId: p.ownerId,
+    policyId: p.id,
+    type: 'policy_delivery',
+    stage: delivered ? 'completed' : 'initial_email',
+    completedDate: delivered ? todayManila() : undefined,
+    notes: delivered ? 'Already delivered (imported from the Policy Information Report).' : undefined,
+    createdAt: now(),
+    updatedAt: now(),
+  });
 }
 
-function findReview(id: string) {
-  const r = getState().reviews.find((x) => x.id === id);
-  if (!r) throw notFound('Review');
-  return r;
+/** Import PDF "already delivered": completes the delivery follow-up while it is still at its first stage. */
+export function markDeliveredOnImport(p: Policy) {
+  const open = getState().afterSales.filter((a) => a.policyId === p.id && a.type === 'policy_delivery' && a.stage === 'initial_email');
+  if (!open.length) return ensureDelivery(p, true);
+  open.forEach((a) => {
+    a.stage = 'completed';
+    a.completedDate = todayManila();
+    a.notes ??= 'Already delivered (imported from the Policy Information Report).';
+    a.updatedAt = now();
+  });
 }
 
-export const mockReviews: ReviewsApi = {
-  list: (params = {}) =>
-    simulate(() => {
-      const q = params.q?.trim().toLowerCase();
-      const status = params.status ?? 'all';
-      const open = (x: ReviewRow) => x.status === 'to_schedule' || x.status === 'scheduled';
-      return getState()
-        .reviews.map(toReviewRow)
-        .filter((r) => status === 'all' || (status === 'overdue' ? r.overdue : r.status === status))
-        .filter((r) => !q || `${r.clientName} ${r.policyNumber} ${r.productName}`.toLowerCase().includes(q))
-        .sort((a, b) => Number(open(b)) - Number(open(a)) || (open(a) ? (a.scheduledDate ?? a.dueDate).localeCompare(b.scheduledDate ?? b.dueDate) : b.dueDate.localeCompare(a.dueDate)));
-    }, 300),
-
-  create: ({ policyId, dueDate }) =>
-    simulate(() => {
-      const s = getState();
-      const p = policyById(policyId);
-      if (!p) throw invalid({ policyId: ['Choose a policy.'] });
-      if (!isActivePolicy(p.status)) throw invalid({ policyId: ['Reviews are for In force or Reinstated policies.'] });
-      if (!isValidISODate(dueDate)) throw invalid({ dueDate: ['Enter a valid date.'] });
-      if (s.reviews.some((r) => r.policyId === policyId && (r.status === 'to_schedule' || r.status === 'scheduled'))) throw invalid({ policyId: ['This policy already has an open review.'] });
-      const review = { id: uid('rv'), policyId, clientId: p.ownerId, dueDate, status: 'to_schedule' as const };
-      s.reviews.unshift(review);
-      return { id: review.id };
-    }, 300),
-
-  schedule: (id, date) =>
-    simulate(() => {
-      const r = findReview(id);
-      if (r.status !== 'to_schedule' && r.status !== 'scheduled') throw rule('BR-REV-01', 'Only open reviews can be scheduled.');
-      if (!isValidISODate(date)) throw invalid({ date: ['Enter a valid date.'] });
-      if (daysFromToday(date) < 0) throw invalid({ date: ['Choose today or a future date.'] });
-      r.status = 'scheduled';
-      r.scheduledDate = date;
-      pushActivity('task', `Policy review scheduled with ${clientName(r.clientId)}`, r.clientId);
-    }, 250),
-
-  complete: (id, input) =>
-    simulate(() => {
-      const r = findReview(id);
-      if (r.status !== 'to_schedule' && r.status !== 'scheduled') throw rule('BR-REV-01', 'Only open reviews can be completed.');
-      const outcome = input.outcome.trim();
-      const e: Record<string, string[]> = {};
-      if (outcome.length < 3 || outcome.length > 100) e.outcome = ['Describe the outcome in 3–100 characters.'];
-      if ((input.notes ?? '').length > 1000) e.notes = ['Notes are limited to 1,000 characters.'];
-      if (Object.keys(e).length) throw invalid(e);
-      r.status = 'completed';
-      r.completedDate = todayManila();
-      r.outcome = outcome;
-      r.notes = input.notes?.trim() || undefined;
-      touch(r.clientId);
-      pushActivity('task', `Completed policy review with ${clientName(r.clientId)}`, r.clientId);
-    }, 300),
-
-  skip: (id, reason) =>
-    simulate(() => {
-      const r = findReview(id);
-      if (r.status === 'completed') throw rule('BR-REV-01', 'A completed review cannot be skipped.');
-      if (reason.trim().length < 5) throw invalid({ reason: ['Give a reason (at least 5 characters).'] });
-      r.status = 'skipped';
-      r.notes = reason.trim();
-    }, 250),
-
-  reopen: (id) =>
-    simulate(() => {
-      const r = findReview(id);
-      if (r.status !== 'completed' && r.status !== 'skipped') throw rule('BR-REV-01', 'Only completed or skipped reviews can be reopened.');
-      r.status = 'to_schedule';
-      r.scheduledDate = undefined;
-      r.completedDate = undefined;
-      r.outcome = undefined;
-    }, 250),
-};
-
-/* ------------------------------ Policy Delivery ------------------------------ */
-function toDeliveryRow(d: ReturnType<typeof getState>['deliveries'][number]): DeliveryRow {
-  const p = policyById(d.policyId);
-  return { ...d, clientName: clientName(d.clientId), policyNumber: p?.policyNumber ?? '—', productName: p?.productName ?? '' };
-}
-
-function findDelivery(id: string) {
-  const d = getState().deliveries.find((x) => x.id === id);
-  if (!d) throw notFound('Delivery');
-  return d;
-}
-
-export const mockDeliveries: DeliveriesApi = {
-  list: (params = {}) =>
-    simulate(() => {
-      const q = params.q?.trim().toLowerCase();
-      const order = { for_delivery: 0, scheduled: 1, delivered: 2, signed_returned: 3 } as const;
-      return getState()
-        .deliveries.map(toDeliveryRow)
-        .filter((d) => !params.status || params.status === 'all' || d.status === params.status)
-        .filter((d) => !q || `${d.clientName} ${d.policyNumber}`.toLowerCase().includes(q))
-        .sort((a, b) => order[a.status] - order[b.status] || (a.scheduledDate ?? '9999').localeCompare(b.scheduledDate ?? '9999'));
-    }, 300),
-
-  schedule: (id, { date, method }) =>
-    simulate(() => {
-      const d = findDelivery(id);
-      if (d.status !== 'for_delivery' && d.status !== 'scheduled') throw rule('BR-DLV-01', 'Only policies still waiting for delivery can be scheduled.');
-      if (!isValidISODate(date)) throw invalid({ date: ['Enter a valid date.'] });
-      if (daysFromToday(date) < 0) throw invalid({ date: ['Choose today or a future date.'] });
-      d.status = 'scheduled';
-      d.scheduledDate = date;
-      d.method = method;
-      pushActivity('policy', `Delivery scheduled for ${clientName(d.clientId)}`, d.clientId);
-    }, 250),
-
-  markDelivered: (id, date) =>
-    simulate(() => {
-      const d = findDelivery(id);
-      if (d.status !== 'for_delivery' && d.status !== 'scheduled') throw rule('BR-DLV-01', 'This policy is already delivered.');
-      if (!isValidISODate(date)) throw invalid({ date: ['Enter a valid date.'] });
-      if (daysFromToday(date) > 0) throw invalid({ date: ['The delivery date cannot be in the future.'] });
-      d.status = 'delivered';
-      d.deliveredDate = date;
-      touch(d.clientId);
-      pushActivity('policy', `Policy delivered to ${clientName(d.clientId)}`, d.clientId);
-    }, 300),
-
-  attachSigned: (id, file) =>
-    simulate(() => {
-      const d = findDelivery(id);
-      if (d.status !== 'delivered' && d.status !== 'signed_returned') throw rule('BR-DLV-02', 'Mark the policy as delivered before attaching the signed acknowledgement.');
-      const check = validateUpload({ name: file.name, size: file.sizeBytes, type: file.mimeType });
-      if (!check.ok) throw invalid({ file: [check.error!] });
-      d.status = 'signed_returned';
-      d.signedDocumentName = file.name;
-    }, 350),
-};
-
-/* ------------------------------ After Sales ------------------------------ */
-function toAfterRow(a: ReturnType<typeof getState>['afterSales'][number]): AfterSalesRow {
-  return { ...a, clientName: clientName(a.clientId), policyNumber: a.policyId ? policyById(a.policyId)?.policyNumber : undefined, overdue: a.status === 'open' && a.dueDate < todayManila() };
+function toAfterRow(a: AfterSalesRecord): AfterSalesRow {
+  const p = a.policyId ? policyById(a.policyId) : undefined;
+  return { ...a, clientName: clientName(a.clientId), policyNumber: p?.policyNumber, productName: p?.productName };
 }
 
 function findAfter(id: string) {
@@ -176,12 +61,18 @@ export const mockAfterSales: AfterSalesApi = {
   list: (params = {}) =>
     simulate(() => {
       const q = params.q?.trim().toLowerCase();
-      const status = params.status ?? 'all';
+      const stage = params.stage ?? 'all';
+      const order = (x: AfterSalesStage) => AFTER_SALES_STAGES.indexOf(x);
       return getState()
         .afterSales.map(toAfterRow)
-        .filter((a) => status === 'all' || (status === 'overdue' ? a.overdue : a.status === status))
-        .filter((a) => !q || `${a.clientName} ${a.policyNumber ?? ''}`.toLowerCase().includes(q))
-        .sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open') || (a.status === 'open' ? a.dueDate.localeCompare(b.dueDate) : b.dueDate.localeCompare(a.dueDate)));
+        .filter((a) => stage === 'all' || (stage === 'open' ? a.stage !== 'completed' : a.stage === stage))
+        .filter((a) => !q || `${a.clientName} ${a.policyNumber ?? ''} ${a.notes ?? ''}`.toLowerCase().includes(q))
+        .sort((a, b) => {
+          const ca = a.stage === 'completed';
+          const cb = b.stage === 'completed';
+          if (ca !== cb) return Number(ca) - Number(cb);
+          return ca ? (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') : order(a.stage) - order(b.stage) || (a.createdAt ?? '').localeCompare(b.createdAt ?? '');
+        });
     }, 300),
 
   create: (input) =>
@@ -189,38 +80,48 @@ export const mockAfterSales: AfterSalesApi = {
       const s = getState();
       const e: Record<string, string[]> = {};
       const client = clientById(input.clientId);
-      if (!client || client.archivedAt) e.clientId = ['Choose a client.'];
+      if (!client || client.archivedAt) e.clientId = ['Choose the policy insured.'];
       if (input.policyId) {
         const p = policyById(input.policyId);
         if (!p || p.ownerId !== input.clientId) e.policyId = ['That policy does not belong to this client.'];
       }
-      if (!isValidISODate(input.dueDate)) e.dueDate = ['Enter a valid date.'];
-      else if (daysFromToday(input.dueDate) > 365) e.dueDate = ['The date is more than a year away.'];
+      if (!AFTER_SALES_TYPES.includes(input.type)) e.type = ['Choose a type.'];
+      if (!AFTER_SALES_STAGES.includes(input.stage)) e.stage = ['Choose a status stage.'];
       if ((input.notes ?? '').length > 500) e.notes = ['Notes are limited to 500 characters.'];
       if (Object.keys(e).length) throw invalid(e);
-      const rec = { id: uid('as'), clientId: input.clientId, policyId: input.policyId || undefined, type: input.type, status: 'open' as const, dueDate: input.dueDate, notes: input.notes?.trim() || undefined };
+      const rec: AfterSalesRecord = {
+        id: uid('as'),
+        clientId: input.clientId,
+        policyId: input.policyId || undefined,
+        type: input.type,
+        stage: input.stage,
+        completedDate: input.stage === 'completed' ? todayManila() : undefined,
+        notes: input.notes?.trim() || undefined,
+        createdAt: now(),
+        updatedAt: now(),
+      };
       s.afterSales.unshift(rec);
       pushActivity('client', `After-sales follow-up added for ${clientName(input.clientId)}`, input.clientId);
       return { id: rec.id };
     }, 300),
 
-  complete: (id, notes) =>
+  setStage: (id, { stage, notes }) =>
     simulate(() => {
       const a = findAfter(id);
-      if (a.status === 'done') throw rule('BR-AFS-01', 'This follow-up is already done.');
-      if ((notes ?? '').length > 500) throw invalid({ notes: ['Notes are limited to 500 characters.'] });
-      a.status = 'done';
-      a.completedDate = todayManila();
-      if (notes?.trim()) a.notes = notes.trim();
-      touch(a.clientId);
+      const e: Record<string, string[]> = {};
+      if (!AFTER_SALES_STAGES.includes(stage)) e.stage = ['Choose a status stage.'];
+      if ((notes ?? '').length > 500) e.notes = ['Notes are limited to 500 characters.'];
+      if (Object.keys(e).length) throw invalid(e);
+      const wasDone = a.stage === 'completed';
+      a.stage = stage;
+      a.completedDate = stage === 'completed' ? (a.completedDate ?? todayManila()) : undefined;
+      if (notes !== undefined) a.notes = notes.trim() || undefined;
+      a.updatedAt = now();
+      if (stage === 'completed' && !wasDone) {
+        const c = clientById(a.clientId);
+        if (c) c.lastContactedAt = todayManila();
+      }
     }, 250),
-
-  reopen: (id) =>
-    simulate(() => {
-      const a = findAfter(id);
-      a.status = 'open';
-      a.completedDate = undefined;
-    }, 200),
 
   remove: (id) =>
     simulate(() => {

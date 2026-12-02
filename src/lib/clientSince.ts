@@ -1,12 +1,23 @@
-// "Client since" years. Existing clients can be recorded back to 2015 (advisor's earliest clients).
+// "Client since" (issue year: the year the client's first policy was issued). Existing clients can be recorded back to
+// 2015 (the advisor's earliest clients). Orphaned clients (inherited from an advisor who left) can go back further, and a
+// year the system already saved (from a policy's issue date) is always accepted, so an edit never gets stuck on it.
 import { todayManila } from './manila';
 
 export const FIRST_CLIENT_YEAR = 2015;
+/** Orphaned clients' policies can predate the advisor. */
+export const ORPHANED_FIRST_YEAR = 1980;
 
-/** Newest first: [current year, …, 2015]. */
-export function clientSinceYears(today = todayManila()): number[] {
+/** The earliest issue year allowed for this client (same rule as the server). */
+export function firstIssueYear(status: string, savedSince?: string): number {
+  const saved = savedSince ? Number(savedSince.slice(0, 4)) : NaN;
+  const base = status === 'orphaned' ? ORPHANED_FIRST_YEAR : FIRST_CLIENT_YEAR;
+  return Number.isInteger(saved) && saved > 0 ? Math.min(base, saved) : base;
+}
+
+/** Newest first: [current year, …, earliest]. */
+export function clientSinceYears(today = todayManila(), earliest = FIRST_CLIENT_YEAR): number[] {
   const current = Number(today.slice(0, 4));
-  return Array.from({ length: current - FIRST_CLIENT_YEAR + 1 }, (_, i) => current - i);
+  return Array.from({ length: Math.max(1, current - earliest + 1) }, (_, i) => current - i);
 }
 
 /**

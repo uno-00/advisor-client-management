@@ -124,6 +124,16 @@ function ProfileSection({ settings }: { settings: AdvisorSettings }) {
           <Field label="Mobile number" htmlFor="pf-phone" required error={errors.phone}><Input id="pf-phone" value={formatPhone(p.phone)} onChange={set('phone')} error={errors.phone} /></Field>
           <Field label="Agency / unit" htmlFor="pf-agency" error={errors.agency}><Input id="pf-agency" value={p.agency} onChange={set('agency')} error={errors.agency} /></Field>
           <Field label="License no." htmlFor="pf-license" error={errors.licenseNo}><Input id="pf-license" value={p.licenseNo ?? ''} onChange={set('licenseNo')} error={errors.licenseNo} /></Field>
+          <div className="sm:col-span-2">
+            <Field
+              label="Calendly link"
+              htmlFor="pf-calendly"
+              error={errors.calendlyUrl}
+              hint="Optional. Your Calendly scheduling link. When you write an email, “Insert Calendly link” adds it so the client can pick a schedule. Bookings stay in Calendly."
+            >
+              <Input id="pf-calendly" type="url" inputMode="url" placeholder="https://calendly.com/your-name/30min" value={p.calendlyUrl ?? ''} onChange={set('calendlyUrl')} error={errors.calendlyUrl} />
+            </Field>
+          </div>
           <div className="flex items-end justify-end sm:col-span-2"><Button loading={update.isPending} onClick={() => void save()}>Save profile</Button></div>
         </CardBody>
       </Card>
@@ -195,7 +205,7 @@ const RULES: { key: 'birthdays' | 'anniversaries' | 'premiumReminders' | 'policy
   { key: 'birthdays', label: 'Birthday greetings', help: 'Days before the birthday to prepare a greeting draft' },
   { key: 'anniversaries', label: 'Policy anniversaries', help: 'Days before the anniversary' },
   { key: 'premiumReminders', label: 'Premium reminders', help: 'Days before the due date (also repeated after, while unpaid)' },
-  { key: 'policyReviews', label: 'Policy review reminders', help: 'Days before the review date' },
+  { key: 'policyReviews', label: 'Policy review reminders', help: 'Days before a Policy Review appointment' },
 ];
 
 const daysToText = (r: ReminderRule) => r.days.join(', ');

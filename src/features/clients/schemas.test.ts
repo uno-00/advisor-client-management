@@ -40,6 +40,13 @@ describe('clientFormSchema', () => {
     expect(issue({ ...valid, birthDate: '1900-01-01' }, 'birthDate')).toMatch(/110/);
   });
 
+  it('issue year: 2015 on; orphaned clients 1980 on; a year already saved for the client is always accepted', () => {
+    expect(issue({ ...valid, clientSinceYear: '2010' }, 'clientSinceYear')).toBe('Choose a year from 2015 to 2026');
+    expect(issue({ ...valid, clientSinceYear: '2010', savedSince: '2010-04-01' }, 'clientSinceYear')).toBeUndefined();
+    expect(issue({ ...valid, status: 'orphaned', clientSinceYear: '1990' }, 'clientSinceYear')).toBeUndefined();
+    expect(issue({ ...valid, status: 'orphaned', clientSinceYear: '1975' }, 'clientSinceYear')).toBe('Choose a year from 1980 to 2026');
+  });
+
   it('limits tags', () => {
     expect(issue({ ...valid, tags: 'a'.repeat(31) }, 'tags')).toMatch(/30 characters/);
     expect(issue({ ...valid, tags: Array.from({ length: 21 }, (_, i) => `t${i}`).join(',') }, 'tags')).toMatch(/at most 20/);

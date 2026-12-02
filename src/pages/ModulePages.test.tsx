@@ -10,6 +10,7 @@ import { addDays, dayOffset, setClock, todayManila } from '@/lib/manila';
 import { api } from '@/services';
 import { getState, resetStore } from '@/services/adapters/mock/store';
 import AfterSalesPage from './AfterSalesPage';
+import AppointmentsPage from './AppointmentsPage';
 import CalendarPage from './CalendarPage';
 import CelebrationsPage from './CelebrationsPage';
 import EmailCenterPage from './EmailCenterPage';
@@ -18,8 +19,6 @@ import MessagesPage from './MessagesPage';
 import NewBusinessPage from './NewBusinessPage';
 import PaymentsPage from './PaymentsPage';
 import PipelinePage from './PipelinePage';
-import PolicyDeliveryPage from './PolicyDeliveryPage';
-import PolicyReviewPage from './PolicyReviewPage';
 import ReportsPage from './ReportsPage';
 import SettingsPage from './SettingsPage';
 import TasksPage from './TasksPage';
@@ -101,32 +100,36 @@ describe('Greetings/Updates page (birthdays & anniversaries tab)', () => {
   });
 });
 
-describe('Policy Review page', () => {
-  it('schedules a review', async () => {
-    renderAt('/policy-review', <PolicyReviewPage />);
-    const table = await screen.findByRole('table', { name: 'Policy reviews' }, SLOW);
-    const menus = await within(table).findAllByRole('button', { name: /Actions for .* review/ }, SLOW);
-    await userEvent.click(menus[0]);
-    await userEvent.click(await screen.findByRole('menuitem', { name: /schedule/i }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Schedule' }));
-    expect(await screen.findByText('Review scheduled', {}, SLOW)).toBeInTheDocument();
+describe('Appointments/Meetings/Consultation page', () => {
+  it('sets what happened from the status dropdown, and reschedules to a new date', async () => {
+    const appt = await api.appointments.create({ type: 'Consultation', clientName: 'Gina Someone', title: 'Retirement consultation', date: dayOffset(2) });
+    renderAt('/appointments', <AppointmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Appointments, meetings and consultations' }, SLOW);
+    const status = await within(table).findByRole('combobox', { name: 'Status of Retirement consultation' }, SLOW);
+    for (const label of ['Done', 'Reschedule…', 'Cancelled', 'No Show']) expect(within(status).getByRole('option', { name: label })).toBeInTheDocument();
+    await userEvent.selectOptions(status, 'rescheduled');
+    const dialog = await screen.findByRole('dialog');
+    const date = within(dialog).getByLabelText(/new date/i);
+    await userEvent.clear(date);
+    await userEvent.type(date, dayOffset(6));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reschedule' }));
+    expect(await screen.findByText('Rescheduled', { selector: 'p' }, SLOW)).toBeInTheDocument();
+    expect(getState().appointments.find((x) => x.id === appt.id)).toMatchObject({ status: 'rescheduled', date: dayOffset(6) });
+    await userEvent.selectOptions(await within(table).findByRole('combobox', { name: 'Status of Retirement consultation' }, SLOW), 'no_show');
+    await vi.waitFor(() => expect(getState().appointments.find((x) => x.id === appt.id)).toMatchObject({ status: 'no_show', completed: true }), SLOW);
   });
-});
 
-describe('Policy Delivery page', () => {
-  it('marks a policy as delivered', async () => {
-    renderAt('/policy-delivery?tab=scheduled', <PolicyDeliveryPage />);
-    const table = await screen.findByRole('table', { name: 'Policy deliveries' }, SLOW);
-    const menus = await within(table).findAllByRole('button', { name: /Actions for .* delivery/ }, SLOW);
-    await userEvent.click(menus[0]);
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark delivered' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Mark delivered' }));
-    expect(await screen.findByText('Marked delivered', {}, SLOW)).toBeInTheDocument();
+  it('the old Policy Review and Policy Delivery links open the new pages', () => {
+    const byPath = new Map(appRoutes.map((r) => [r.path, r.element]));
+    expect((byPath.get('/policy-review') as React.ReactElement<{ to: string }>).props.to).toBe('/appointments');
+    expect((byPath.get('/policy-delivery') as React.ReactElement<{ to: string }>).props.to).toBe('/after-sales');
+    expect(allNavItems.map((i) => i.label)).toEqual(expect.arrayContaining(['Appointments/Meetings/Consultation', 'After Sales']));
+    expect(allNavItems.some((i) => i.label === 'Policy Review' || i.label === 'Policy Delivery')).toBe(false);
   });
 });
 
 describe('After Sales page', () => {
-  it('validates and adds a follow-up', async () => {
+  it('validates and adds a follow-up with a status stage (no due date)', async () => {
     const c = getState().clients.find((x) => x.status === 'active')!;
     renderAt('/after-sales', <AfterSalesPage />);
     await screen.findByRole('table', { name: 'After-sales follow-ups' }, SLOW);
@@ -134,14 +137,30 @@ describe('After Sales page', () => {
     await userEvent.click(screen.getByRole('button', { name: /add follow-up/i }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('option', { name: 'Customer info update' })).toBeInTheDocument();
-    expect(within(dialog).queryByRole('option', { name: /beneficiary update/i })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('option', { name: 'Policy Delivery' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('option', { name: /service request|beneficiary update/i })).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/due date/i)).not.toBeInTheDocument();
+    for (const stage of ['Initial Email', 'Outstanding Requirement', 'Pending', 'Completed']) expect(within(within(dialog).getByLabelText(/status stage/i)).getByRole('option', { name: stage })).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
-    expect(await within(dialog).findByText('Choose a client')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Choose the policy insured')).toBeInTheDocument();
     await within(dialog).findByRole('option', { name: `${c.firstName} ${c.lastName}` }, SLOW);
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^client/i), c.id);
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^policy insured/i), c.id);
+    await userEvent.selectOptions(within(dialog).getByLabelText(/status stage/i), 'outstanding_requirement');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
     expect(await screen.findByText('Follow-up added', {}, SLOW)).toBeInTheDocument();
     expect(getState().afterSales.length).toBe(before + 1);
+    expect(getState().afterSales[0]).toMatchObject({ clientId: c.id, type: 'policy_delivery', stage: 'outstanding_requirement' });
+  });
+
+  it('moves a follow-up to another stage from the table', async () => {
+    renderAt('/after-sales?tab=initial_email', <AfterSalesPage />);
+    const table = await screen.findByRole('table', { name: 'After-sales follow-ups' }, SLOW);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(expect.arrayContaining(['Policy Insured', 'Status Stage']));
+    const first = (await within(table).findAllByRole('combobox', { name: /^Status stage of/ }, SLOW))[0];
+    const pendingBefore = getState().afterSales.filter((a) => a.stage === 'pending').length;
+    await userEvent.selectOptions(first, 'pending');
+    expect(await screen.findByText('Status: Pending', {}, SLOW)).toBeInTheDocument();
+    expect(getState().afterSales.filter((a) => a.stage === 'pending').length).toBe(pendingBefore + 1);
   });
 });
 

@@ -25,6 +25,7 @@ import { toFieldErrors } from '@/lib/formErrors';
 import { formatScheduleAt, nowManilaMinute } from '@/lib/manila';
 import { TEMPLATE_VARS, renderTemplate, unknownPlaceholders } from '@/lib/templates';
 import { cn, timeAgo } from '@/lib/utils';
+import { InsertCalendlyLink } from '@/features/email/InsertCalendlyLink';
 import type { EmailDraft } from '@/types/domain';
 import type { DraftRow, EmailTemplate, TemplateCategory } from '@/types/modules';
 
@@ -225,6 +226,7 @@ function DraftModal({ draft, onClose }: { draft: DraftRow | null; onClose: () =>
           <>
             <Field label="Subject" htmlFor="dr-subject"><Input id="dr-subject" maxLength={150} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
             <Field label="Message" htmlFor="dr-body"><Textarea id="dr-body" rows={9} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
+            <InsertCalendlyLink body={body} onChange={setBody} />
             <Field label="Send on (optional)" htmlFor="dr-schedule" hint="Date and time (Philippine time). After you approve, it is sent automatically at that moment. Leave empty to send it yourself from the Approved folder.">
               <Input id="dr-schedule" type="datetime-local" min={nowManilaMinute()} value={schedule} onChange={(e) => setSchedule(e.target.value)} />
             </Field>
@@ -357,6 +359,7 @@ function ComposeDrawer({ open, onClose }: { open: boolean; onClose: () => void }
         <div className="flex flex-wrap gap-1.5" aria-label="Insert placeholder">
           {TEMPLATE_VARS.map((v) => <button key={v} type="button" className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700 hover:bg-slate-200 cursor-pointer" onClick={() => setBody((b) => `${b}{{${v}}}`)}>{`{{${v}}}`}</button>)}
         </div>
+        <InsertCalendlyLink body={body} onChange={setBody} />
         <Field label="Send on (optional)" htmlFor="cp-schedule" hint="Date and time (Philippine time). Saved with the draft; once you approve it, it is sent automatically at that moment.">
           <Input id="cp-schedule" type="datetime-local" min={nowManilaMinute()} value={scheduledFor} onChange={(e) => setScheduledFor(e.target.value)} />
         </Field>
@@ -458,6 +461,7 @@ function TemplateModal({ template, onClose }: { template: EmailTemplate | 'new' 
           <Field label="Message" htmlFor="tp-body" required error={errors.body} hint={`Placeholders: ${TEMPLATE_VARS.map((v) => `{{${v}}}`).join(' ')}`}>
             <Textarea id="tp-body" rows={8} maxLength={5000} value={body} onChange={(e) => setBody(e.target.value)} error={errors.body} className={cn(unknownPlaceholders(body).length > 0 && 'border-amber-400')} />
           </Field>
+          <InsertCalendlyLink body={body} onChange={setBody} className="mt-2" />
         </div>
       </div>
     </Modal>

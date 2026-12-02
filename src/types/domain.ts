@@ -1,7 +1,8 @@
 // Domain view-models (camelCase). Mapped from the API's snake_case in services/mappers when Stage B lands.
 // Money is integer centavos; business dates are `YYYY-MM-DD` strings in Asia/Manila (ADR-05).
 
-export type PaymentMode = 'monthly' | 'quarterly' | 'semi_annual' | 'annual';
+/** Billing frequency. `single`: Single Pay Premium, paid once at issue (no premium schedule). */
+export type PaymentMode = 'monthly' | 'quarterly' | 'semi_annual' | 'annual' | 'single';
 export type PaymentMethod = 'credit_card' | 'auto_debit' | 'bank_transfer' | 'over_the_counter' | 'gcash' | 'token_payment' | 'other';
 
 /** Premium status as shown on the insurer's report (separate from the contract status). */
@@ -13,7 +14,7 @@ export type BeneficiaryDesignation = 'primary' | 'secondary';
 /** The five premium payment statuses requested in the spec; derived by lib/premiums.ts. */
 export type PremiumStatus = 'paid' | 'pending_verification' | 'partial' | 'overdue' | 'not_yet_due';
 
-export type ClientStatus = 'prospect' | 'active' | 'inactive';
+export type ClientStatus = 'prospect' | 'active' | 'orphaned' | 'inactive';
 
 export type Sex = 'male' | 'female' | 'other';
 export type CivilStatus = 'single' | 'married' | 'widowed' | 'separated' | 'other';
@@ -201,7 +202,7 @@ export interface FundPricesOverview {
   sourceUrl: string;
 }
 
-export type PolicyDocumentCategory = 'contract' | 'application' | 'illustration' | 'receipt' | 'other';
+export type PolicyDocumentCategory = 'contract' | 'application' | 'illustration' | 'receipt' | 'signed_acknowledgement' | 'other';
 
 /** An uploaded policy file; `fileUrl` opens it when the file itself is stored (real backend). */
 export interface PolicyDocument {
@@ -303,7 +304,8 @@ export interface Opportunity {
 
 export interface Appointment {
   id: string;
-  type: 'Meeting' | 'Policy Review' | 'Delivery';
+  /** Delivery is kept for older appointments (policy delivery is followed up in After Sales). */
+  type: AppointmentType;
   clientName: string;
   /** Set when the name matches one of the advisor's clients. */
   clientId?: string;
@@ -312,9 +314,14 @@ export interface Appointment {
   /** HH:mm, when it has one */
   time?: string;
   detail?: string;
-  /** Ticked off (it took place). Appointments show in Tasks & Follow-ups next to the tasks. */
+  /** What happened (Appointments/Meetings/Consultation). Default: scheduled. */
+  status?: AppointmentStatus;
+  /** Closed: done, cancelled or no-show. Appointments show in Tasks & Follow-ups next to the tasks. */
   completed?: boolean;
 }
+
+export type AppointmentType = 'Meeting' | 'Consultation' | 'Policy Review' | 'Delivery';
+export type AppointmentStatus = 'scheduled' | 'done' | 'rescheduled' | 'cancelled' | 'no_show';
 
 /** An email prepared for the advisor to review. Nothing is sent from here (BR-SAFE-02). */
 export interface EmailDraft {

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, Cake, FileText, FileUp, Info, Mail, MapPin, Phone, Plus, Trash2, UsersRound } from 'lucide-react';
+import { AlertCircle, Cake, FileText, FileUp, Info, Mail, MapPin, Pencil, Phone, Plus, Trash2, UsersRound } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { FileLink } from '@/components/ui/FileLink';
 import { Badge } from '@/components/ui/Badge';
@@ -26,7 +26,7 @@ import type { ClientDetail } from '@/types/clients';
 import type { DocumentCategory, PolicyStatus } from '@/types/domain';
 import { PolicyFormDrawer } from '@/features/policies/components/PolicyFormDrawer';
 import { useAddDependent, useAddDocument, useAddNote, useRemoveDependent, useRemoveDocument, useRemoveNote } from '../hooks';
-import { CIVIL_LABEL, DOC_CATEGORY_LABEL, INCOME_LABEL, RELATIONSHIP_LABEL, SEX_LABEL } from '../constants';
+import { CIVIL_LABEL, DOC_CATEGORY_LABEL, RELATIONSHIP_LABEL, SEX_LABEL } from '../constants';
 import { dependentSchema, noteSchema, toDependentInput, type DependentFormValues, type NoteValues } from '../schemas';
 
 function DL({ rows }: { rows: [string, React.ReactNode][] }) {
@@ -43,7 +43,7 @@ function DL({ rows }: { rows: [string, React.ReactNode][] }) {
 }
 
 /* ------------------------------ Overview ------------------------------ */
-export function OverviewPanel({ client }: { client: ClientDetail }) {
+export function OverviewPanel({ client, onEdit }: { client: ClientDetail; onEdit?: () => void }) {
   const addr = client.address;
   const address = [addr?.line1, addr?.city, addr?.province, addr?.zip].filter(Boolean).join(', ');
   const mail = client.mailingAddress;
@@ -53,7 +53,7 @@ export function OverviewPanel({ client }: { client: ClientDetail }) {
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
         <Card>
-          <CardHeader title="Personal information" />
+          <CardHeader title="Personal information" action={onEdit && <Button size="sm" variant="ghost" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit} aria-label="Edit personal information">Edit</Button>} />
           <CardBody>
             <DL
               rows={[
@@ -68,9 +68,9 @@ export function OverviewPanel({ client }: { client: ClientDetail }) {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Occupation & income" />
+          <CardHeader title="Occupation" action={onEdit && <Button size="sm" variant="ghost" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit} aria-label="Edit occupation">Edit</Button>} />
           <CardBody>
-            <DL rows={[['Occupation', client.occupation], ['Employer', client.employer], ['Monthly income', client.incomeBand ? INCOME_LABEL[client.incomeBand] : '']]} />
+            <DL rows={[['Occupation', client.occupation], ['Employer', client.employer]]} />
           </CardBody>
         </Card>
       </div>

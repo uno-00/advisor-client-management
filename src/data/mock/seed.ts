@@ -233,9 +233,12 @@ export function buildSeed(): SeedData {
 
   // ---- Appointments, drafts, activities ----------------------------------------------------------------------
   const appointments: Appointment[] = [
-    { id: 'a_1', type: 'Meeting', clientName: `${clients[5].firstName} ${clients[5].lastName}`, title: 'Retirement planning consult', date: dayOffset(3), detail: 'Coffee shop, BGC · 10:00 AM' },
+    { id: 'a_1', type: 'Meeting', clientName: `${clients[5].firstName} ${clients[5].lastName}`, title: 'Retirement planning consult', date: dayOffset(3), time: '10:00', detail: 'Coffee shop, BGC' },
     { id: 'a_2', type: 'Policy Review', clientName: `${clients[9].firstName} ${clients[9].lastName}`, title: 'Annual coverage review', date: dayOffset(6) },
-    { id: 'a_3', type: 'Delivery', clientName: `${clients[14].firstName} ${clients[14].lastName}`, title: 'Policy contract delivery', date: dayOffset(9) },
+    { id: 'a_3', type: 'Consultation', clientName: `${clients[14].firstName} ${clients[14].lastName}`, title: 'Education fund consultation', date: dayOffset(9), time: '14:00' },
+    { id: 'a_4', type: 'Policy Review', clientName: `${clients[16].firstName} ${clients[16].lastName}`, title: 'Annual coverage review', date: dayOffset(-4), status: 'done', completed: true },
+    { id: 'a_5', type: 'Meeting', clientName: `${clients[18].firstName} ${clients[18].lastName}`, title: 'Fund performance meeting', date: dayOffset(-2), status: 'no_show', completed: true },
+    { id: 'a_6', type: 'Consultation', clientName: `${clients[22].firstName} ${clients[22].lastName}`, title: 'Health coverage consultation', date: dayOffset(-1) },
   ];
 
   const name = (c: Client) => `${c.firstName} ${c.lastName}`;

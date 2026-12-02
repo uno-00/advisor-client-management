@@ -19,7 +19,7 @@ export interface Task {
   category: TaskCategory;
 }
 
-export type EventType = 'Birthday' | 'Policy Anniversary' | 'Meeting' | 'Policy Review' | 'Delivery';
+export type EventType = 'Birthday' | 'Policy Anniversary' | 'Meeting' | 'Consultation' | 'Policy Review' | 'Delivery';
 
 export interface UpcomingEvent {
   id: ID;

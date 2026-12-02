@@ -14,7 +14,6 @@ import {
   MessagesSquare,
   Settings,
   ShieldAlert,
-  Truck,
   Wallet,
   Users,
   type LucideIcon,
@@ -54,9 +53,8 @@ export const navSections: NavSection[] = [
   {
     title: 'Servicing',
     items: [
-      { label: 'Policy Review', path: '/policy-review', icon: ClipboardCheck, description: 'Schedule and document periodic coverage reviews.' },
-      { label: 'Policy Delivery', path: '/policy-delivery', icon: Truck, description: 'Track contract delivery and acknowledgement.' },
-      { label: 'After Sales', path: '/after-sales', icon: HeartHandshake, description: 'Post-issuance follow-ups and client care.' },
+      { label: 'Appointments/Meetings/Consultation', path: '/appointments', icon: ClipboardCheck, description: 'Meetings, consultations and policy reviews, and what happened at each one.' },
+      { label: 'After Sales', path: '/after-sales', icon: HeartHandshake, description: 'Policy delivery and client care after the sale, by status stage.' },
     ],
   },
   {

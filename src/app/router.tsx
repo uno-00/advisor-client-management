@@ -17,8 +17,7 @@ const PolicyDetailPage = lazy(() => import('@/pages/PolicyDetailPage'));
 const PaymentsPage = lazy(() => import('@/pages/PaymentsPage'));
 const CelebrationsPage = lazy(() => import('@/pages/CelebrationsPage'));
 const LapsesPage = lazy(() => import('@/pages/LapsesPage'));
-const PolicyReviewPage = lazy(() => import('@/pages/PolicyReviewPage'));
-const PolicyDeliveryPage = lazy(() => import('@/pages/PolicyDeliveryPage'));
+const AppointmentsPage = lazy(() => import('@/pages/AppointmentsPage'));
 const AfterSalesPage = lazy(() => import('@/pages/AfterSalesPage'));
 const NewBusinessPage = lazy(() => import('@/pages/NewBusinessPage'));
 const PipelinePage = lazy(() => import('@/pages/PipelinePage'));
@@ -64,8 +63,10 @@ export const appRoutes = [
   { path: '/payments', element: <PaymentsPage /> },
   { path: '/birthdays', element: <CelebrationsPage /> },
   { path: '/lapses', element: <LapsesPage /> },
-  { path: '/policy-review', element: <PolicyReviewPage /> },
-  { path: '/policy-delivery', element: <PolicyDeliveryPage /> },
+  { path: '/appointments', element: <AppointmentsPage /> },
+  // Old pages: Policy Review is Appointments/Meetings/Consultation now; Policy Delivery is part of After Sales.
+  { path: '/policy-review', element: <Navigate to="/appointments" replace /> },
+  { path: '/policy-delivery', element: <Navigate to="/after-sales" replace /> },
   { path: '/fund-prices', element: <FundPricesPage /> },
   { path: '/after-sales', element: <AfterSalesPage /> },
   { path: '/new-business', element: <NewBusinessPage /> },

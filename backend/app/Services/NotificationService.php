@@ -29,7 +29,7 @@ final class NotificationService
     {
         $today = Manila::today();
         $out = [];
-        $worst = $this->d->liveInstallments()->filter(fn ($i) => Premiums::isOverdue($i, $today))->sortByDesc(fn ($i) => Premiums::daysOverdue($i, $today))->first();
+        $worst = $this->d->dueInstallments()->filter(fn ($i) => Premiums::isOverdue($i, $today))->sortByDesc(fn ($i) => Premiums::daysOverdue($i, $today))->first();
         if ($worst) {
             $days = Premiums::daysOverdue($worst, $today);
             $out[] = ['key' => "overdue:{$worst->id}", 'kind' => 'lapse', 'title' => 'Premium overdue', 'description' => ClientService::fullName($worst->policy->client)." — {$worst->policy->policy_number} is {$days} days past due (".PaymentService::peso(Premiums::balance($worst)).').', 'href' => '/lapses'];

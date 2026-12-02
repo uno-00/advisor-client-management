@@ -62,7 +62,7 @@ export const policyFormSchema = z
     branchName: z.string().trim().max(100, 'Keep it under 100 characters'),
     currency: z.enum(['PHP', 'USD']),
     premium: z.string().trim(),
-    mode: z.enum(['monthly', 'quarterly', 'semi_annual', 'annual']),
+    mode: z.enum(['monthly', 'quarterly', 'semi_annual', 'annual', 'single']),
     paymentMethod: z.enum(['credit_card', 'auto_debit', 'bank_transfer', 'over_the_counter', 'gcash', 'token_payment', 'other']),
     premiumStatus,
     paidToDate: z.string(),

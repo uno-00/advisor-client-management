@@ -4,7 +4,7 @@
 import type { LapsesApi } from '@/services/contracts';
 import type { LapseRow } from '@/types/modules';
 import { daysFromToday, isValidISODate, todayManila } from '@/lib/manila';
-import { balanceCents, daysOverdue, isOverdue } from '@/lib/premiums';
+import { balanceCents, daysOverdue, isOverdue, owesPremiums } from '@/lib/premiums';
 import { isActivePolicy } from '@/lib/policyRules';
 import { uid } from '@/lib/utils';
 import { simulate } from './db';
@@ -24,7 +24,7 @@ export function lapseRows(): LapseRow[] {
   const rows: LapseRow[] = [];
   byPolicy.forEach((insts, policyId) => {
     const policy = policyById(policyId);
-    if (!policy || !isActivePolicy(policy.status)) return;
+    if (!policy || !isActivePolicy(policy.status) || !owesPremiums(policy)) return;
     const oldest = [...insts].sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const owner = clientById(policy.ownerId);
     const followUps = s.lapseFollowUps.filter((f) => f.policyId === policyId).sort((a, b) => b.at.localeCompare(a.at));

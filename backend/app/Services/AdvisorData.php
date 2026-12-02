@@ -80,15 +80,21 @@ final class AdvisorData
         return $this->cache['live'] ??= $this->installments->filter(fn (Installment $i) => $i->policy->isActive())->values();
     }
 
+    /** Installments still to be collected: active policies that still owe premiums (not fully paid, waived or single pay). @return Collection<int, Installment> */
+    public function dueInstallments(): Collection
+    {
+        return $this->cache['due'] ??= $this->liveInstallments()->filter(fn (Installment $i) => $i->policy->owesPremiums())->values();
+    }
+
     public function clientSince(Client $c): string
     {
         return $c->client_since?->toDateString() ?? $c->created_at->toDateString();
     }
 
-    /** Active or inactive client records (prospects and archived excluded). */
+    /** Client records: active, orphaned or inactive (prospects and archived excluded). */
     public static function isClientRecord(Client $c): bool
     {
-        return $c->archived_at === null && in_array($c->status, ['active', 'inactive'], true);
+        return $c->archived_at === null && in_array($c->status, ['active', 'orphaned', 'inactive'], true);
     }
 
     public function monthlyTarget(): int

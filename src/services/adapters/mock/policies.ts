@@ -5,7 +5,7 @@ import { ApiError } from '@/services/http/errors';
 import type { PolicyDetail, PolicyInput, PolicyListParams, PolicyRow, PolicySortKey } from '@/types/policies';
 import type { Client, Installment, Policy, PolicyHistoryEntry } from '@/types/domain';
 import { addMonths, daysFromToday, isValidISODate, nextOccurrence, todayManila } from '@/lib/manila';
-import { MODE_MONTHS, annualPremiumCents, balanceCents, daysOverdue, installmentStatus, isOverdue, paidCents } from '@/lib/premiums';
+import { MODE_MONTHS, annualPremiumCents, owesPremiums, balanceCents, daysOverdue, installmentStatus, isOverdue, paidCents } from '@/lib/premiums';
 import { ALLOWED_TRANSITIONS, POLICY_NUMBER_RE, REASON_REQUIRED, canTransition, isActivePolicy, isTerminalPolicy, normalizePolicyNumber } from '@/lib/policyRules';
 import { validateUpload } from '@/lib/files';
 import { uid } from '@/lib/utils';
@@ -13,6 +13,7 @@ import { POLICY_STATUS_LABEL } from '@/types/dashboard';
 import { simulate } from './db';
 import { fullName } from './selectors';
 import { getState, pushActivity, type MockState } from './store';
+import { ensureDelivery, markDeliveredOnImport } from './servicing';
 
 const invalid = (errors: Record<string, string[]>) => new ApiError({ status: 422, code: 'validation_failed', message: 'The given data was invalid.', errors });
 const notFound = () => new ApiError({ status: 404, code: 'not_found', message: 'Policy was not found.' });
@@ -145,6 +146,11 @@ function validate(s: MockState, input: PolicyInput, selfId?: string): Record<str
  * overdue and the next is added after it. Installments before the schedule started are not back-filled.
  */
 function generateInstallments(s: MockState, p: Policy) {
+  if (!owesPremiums(p)) {
+    // Fully paid, premium waived or single pay: unpaid installments with nothing recorded on them are removed.
+    s.installments = s.installments.filter((i) => i.policyId !== p.id || i.waived || i.payments.length > 0);
+    return;
+  }
   const today = todayManila();
   const day = Math.min(Number(p.issueDate.slice(8)), 28);
   let due = `${p.issueDate.slice(0, 8)}${String(day).padStart(2, '0')}`;
@@ -247,7 +253,10 @@ export const mockPolicies: PoliciesApi = {
       // A client's issue year is their earliest policy: registering an older policy moves it back.
       const owner = ownerOf(s, policy);
       if (owner.status !== 'prospect' && policy.issueDate < owner.clientSince) owner.clientSince = policy.issueDate;
-      if (isActivePolicy(policy.status)) generateInstallments(s, policy);
+      if (isActivePolicy(policy.status)) {
+        generateInstallments(s, policy);
+        ensureDelivery(policy);
+      }
       pushActivity('policy', `Policy registered for ${fullName(ownerOf(s, policy))}: ${policy.policyNumber}`, policy.ownerId);
       return { id: policy.id };
     }, 400),
@@ -266,6 +275,7 @@ export const mockPolicies: PoliciesApi = {
         // Unpaid future installments follow the new premium; paid history is never rewritten.
         s.installments.filter((i) => i.policyId === id && paidCents(i) === 0 && daysFromToday(i.dueDate) >= 0).forEach((i) => (i.amountCents = p.premiumCents));
       }
+      if (isActivePolicy(p.status)) generateInstallments(s, p);
       pushActivity('policy', `Policy updated: ${p.policyNumber}`, p.ownerId);
       return { id };
     }, 350),
@@ -285,7 +295,10 @@ export const mockPolicies: PoliciesApi = {
       const from = p.status;
       p.status = input.status;
       p.history.unshift(history('status', `Status changed from ${POLICY_STATUS_LABEL[from]} to ${POLICY_STATUS_LABEL[input.status]}`, reason || undefined));
-      if (isActivePolicy(p.status)) generateInstallments(s, p);
+      if (isActivePolicy(p.status)) {
+        generateInstallments(s, p);
+        ensureDelivery(p);
+      }
       pushActivity('policy', `${p.policyNumber} is now ${POLICY_STATUS_LABEL[p.status]}`, p.ownerId);
       return { status: p.status };
     }, 350),
@@ -346,10 +359,8 @@ export const mockPolicies: PoliciesApi = {
       if (policy.issueDate < owner.clientSince) owner.clientSince = policy.issueDate;
       if (isActivePolicy(policy.status)) {
         generateInstallments(s, policy);
-        if (!s.deliveries.some((d) => d.policyId === policy.id)) {
-          const delivered = input.delivery === 'delivered';
-          s.deliveries.unshift({ id: uid('dl'), policyId: policy.id, clientId: owner.id, status: delivered ? 'delivered' : 'for_delivery', method: 'in_person', notes: delivered ? 'Already delivered (imported from the Policy Information Report).' : undefined });
-        }
+        ensureDelivery(policy);
+        if (input.delivery === 'delivered') markDeliveredOnImport(policy);
       }
       pushActivity('policy', `Policy imported from report: ${policy.policyNumber} — ${fullName(owner)}`, owner.id);
       return { policyId: policy.id, clientId: owner.id, policyCreated: !existing, clientCreated };

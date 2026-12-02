@@ -1,10 +1,10 @@
-// Calendar: everything with a date in one month view — appointments, tasks, premiums due, birthdays, policy
-// anniversaries, policy reviews, deliveries and after-sales follow-ups. Pick a day to see its list and open each item;
+// Calendar: everything with a date in one month view — appointments (policy reviews included), tasks, premiums due,
+// birthdays and policy anniversaries. Pick a day to see its list and open each item;
 // add an appointment or a task on that day. Filters hide kinds. The month, day and filters live in the URL.
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Award, Cake, CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, HeartHandshake, ListChecks, ListPlus, Truck, Wallet, type LucideIcon } from 'lucide-react';
+import { Award, Cake, CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, ListChecks, ListPlus, Wallet, type LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -25,9 +25,6 @@ export const KINDS: { kind: CalendarKind; label: string; icon: LucideIcon; dot: 
   { kind: 'premium', label: 'Premiums due', icon: Wallet, dot: 'bg-amber-500', tint: 'text-amber-700 bg-amber-500/10' },
   { kind: 'birthday', label: 'Birthdays', icon: Cake, dot: 'bg-pink-500', tint: 'text-pink-600 bg-pink-500/10' },
   { kind: 'anniversary', label: 'Anniversaries', icon: Award, dot: 'bg-violet-500', tint: 'text-violet-600 bg-violet-500/10' },
-  { kind: 'review', label: 'Policy reviews', icon: ClipboardCheck, dot: 'bg-sky-500', tint: 'text-sky-600 bg-sky-500/10' },
-  { kind: 'delivery', label: 'Deliveries', icon: Truck, dot: 'bg-emerald-500', tint: 'text-emerald-600 bg-emerald-500/10' },
-  { kind: 'after_sales', label: 'After sales', icon: HeartHandshake, dot: 'bg-teal-500', tint: 'text-teal-600 bg-teal-500/10' },
 ];
 const KIND = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<CalendarKind, (typeof KINDS)[number]>;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -82,7 +79,7 @@ export default function CalendarPage() {
     <div className="mx-auto max-w-[1200px] space-y-5">
       <PageHeader
         title="Calendar"
-        subtitle="Appointments, tasks, premiums, birthdays, anniversaries, reviews, deliveries and follow-ups in one place."
+        subtitle="Appointments (meetings, consultations, policy reviews), tasks, premiums, birthdays and anniversaries in one place."
         actions={
           <>
             <Button variant="secondary" leftIcon={<ListPlus className="h-4 w-4" />} onClick={() => openQuickAdd('task', { date: selected < today ? today : selected })}>Add task</Button>
@@ -221,7 +218,7 @@ function EventRow({ e }: { e: CalendarEvent }) {
     return (
       <li>
         <button className={cn(row, 'cursor-pointer')} onClick={() => setOpen(true)}>{inner}</button>
-        {open && <AppointmentDialog appt={{ id: e.appointmentId, title: e.title, type: e.appointmentType, date: e.date, time: e.time, clientName: e.clientName, clientId: e.clientId, notes: e.notes, completed: e.done }} onClose={() => setOpen(false)} />}
+        {open && <AppointmentDialog appt={{ id: e.appointmentId, title: e.title, type: e.appointmentType, date: e.date, time: e.time, clientName: e.clientName, clientId: e.clientId, notes: e.notes, status: e.appointmentStatus, completed: e.done }} onClose={() => setOpen(false)} />}
       </li>
     );
   }

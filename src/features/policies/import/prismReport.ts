@@ -40,6 +40,8 @@ export interface ReportBeneficiary {
   percent: number;
   designation: BeneficiaryDesignation;
   irrevocable: boolean;
+  /** The designation code (e.g. "S-RE") could not be read: primary/secondary was worked out from the shares. */
+  designationGuessed?: boolean;
 }
 
 export interface PolicyReport {
@@ -181,6 +183,7 @@ export function billingMode(s: string | undefined): PaymentMode | undefined {
   if (k.startsWith('QUARTER')) return 'quarterly';
   if (k.startsWith('SEMI')) return 'semi_annual';
   if (k.startsWith('ANNUAL') || k.startsWith('YEAR')) return 'annual';
+  if (k.startsWith('SINGLE')) return 'single';
   return undefined;
 }
 
@@ -280,7 +283,25 @@ function tableRows(lines: string[], header: RegExp): string[] {
 
 const RIDER_ROW = /^\s*([A-Z0-9]{2,8})\s{2,}(.+?)\s{2,}((?:\d{1,3}(?:,\d{3})*|\d+)\.\d{2})\s{2,}(.+?)\s{2,}(.+?)\s*$/;
 const FUND_ROW = /^\s*(.+?)\s{2,}([\d,]+(?:\.\d+)?)\s{2,}([\d,]+(?:\.\d+)?)\s{2,}(\d{1,2}\/\d{1,2}\/\d{4})\s{2,}((?:\d{1,3}(?:,\d{3})*|\d+)\.\d{2})\s*$/;
-const BEN_ROW = /^\s*(.+?)\s{2,}([A-Za-z][A-Za-z -]*?)\s{2,}(\d{1,2}-[A-Za-z]{3}-\d{4})?\s*([\d.]+)\s*%\s*([PS])\s*-?\s*(RE|IR)\b/i;
+// A beneficiary row: name, relationship, birth date, share (%), designation code. The share is optional (when OCR
+// misses it the advisor types it in the preview), and so is the code (see beneficiaryCode).
+const BEN_HEAD = /^\s*(.+?)\s{2,}([A-Za-z][A-Za-z -]*?)(?:\s{2,}(\d{1,2}-[A-Za-z]{3}-\d{4}))?(?:\s+([\d.]+)\s*%?)?\s*$/;
+
+/**
+ * The designation code at the end of a beneficiary row: P/S (primary/secondary) + RE/IR (revocable/irrevocable), e.g.
+ * "S-RE". OCR often misreads it — S as 5, $, 8 or §; P as F; I as 1, l or |; E as F or 3; extra spaces — so those
+ * are accepted too, and so are the words ("SECONDARY REVOCABLE").
+ * Returns the row without the code, and the code when it was found.
+ */
+export function beneficiaryCode(row: string): { rest: string; designation?: BeneficiaryDesignation; irrevocable?: boolean } {
+  const words = row.match(/\b(PRIMARY|SECONDARY)\b[\s,/-]*\b(REVOCABLE|IRREVOCABLE)\b\s*$/i);
+  if (words) return { rest: row.slice(0, words.index), designation: words[1].toUpperCase() === 'SECONDARY' ? 'secondary' : 'primary', irrevocable: words[2].toUpperCase() === 'IRREVOCABLE' };
+  const code = row.match(/(?:^|[\s%])([PFS5$8§])\s*[-–—~_=.:]?\s*(R\s?[EF3]|[I1l|!]\s?R)\s*$/i);
+  // Unreadable: drop a short garbled tail where the code was (e.g. "~~"), so the rest of the row is still read.
+  if (!code) return { rest: row.replace(/\s{2,}[^\s\d%]{1,5}\s*$/, '') };
+  const rest = row.slice(0, code.index! + (code[0].startsWith('%') ? 1 : 0));
+  return { rest, designation: /[PF]/i.test(code[1]) ? 'primary' : 'secondary', irrevocable: /^[I1l|!]/i.test(code[2]) };
+}
 
 /**
  * @param lineFields more accurate readings of some free-text fields (owner, insured, plan, branch, addresses), keyed by
@@ -340,9 +361,12 @@ export function parsePolicyReport(text: string, lineFields: Partial<Record<strin
   // ---- Beneficiaries
   const beneficiaries: ReportBeneficiary[] = [];
   for (const row of tableRows(lines, /\bNAME\b.*\bRELATIONSHIP\b/i)) {
-    const m = row.match(BEN_ROW);
+    const { rest, designation, irrevocable } = beneficiaryCode(row);
+    const m = rest.match(BEN_HEAD);
     if (!m) continue;
-    const [, rawName, rel, bdate, pct, des, rev] = m;
+    const [, rawName, rel, bdate, pct] = m;
+    // Without a readable code, only a row that has a birth date or a share is taken as a beneficiary (not stray text).
+    if (!designation && !bdate && !pct) continue;
     const name = parseName(rawName);
     if (!name) continue;
     beneficiaries.push({
@@ -350,10 +374,19 @@ export function parsePolicyReport(text: string, lineFields: Partial<Record<strin
       relationship: relationship(rel),
       relationshipLabel: titleCase(rel),
       birthDate: dashDate(bdate),
-      percent: Math.round(Number(pct)),
-      designation: des.toUpperCase() === 'S' ? 'secondary' : 'primary',
-      irrevocable: rev.toUpperCase() === 'IR',
+      // 0 = not read (missing, or not a share from 1 to 100): the advisor enters it in the preview.
+      percent: pct && Number(pct) >= 1 && Number(pct) <= 100 ? Math.round(Number(pct)) : 0,
+      designation: designation ?? 'primary',
+      irrevocable: irrevocable ?? false,
+      designationGuessed: !designation || undefined,
     });
+  }
+  // A code that could not be read: the report lists primary beneficiaries first, so once their shares reach 100% the
+  // rest are secondary. Revocable is assumed (the usual case). The advisor checks it in the preview.
+  let primaryTotal = 0;
+  for (const b of beneficiaries) {
+    if (b.designationGuessed) b.designation = primaryTotal >= 100 ? 'secondary' : 'primary';
+    if (b.designation === 'primary') primaryTotal += b.percent;
   }
 
   const asOfLine = lines.find((l) => /DISPLAYED DATA ARE AS OF/i.test(l));
@@ -405,6 +438,10 @@ export function parsePolicyReport(text: string, lineFields: Partial<Record<strin
   ];
   missing.filter(([val]) => val === undefined).forEach(([, label]) => warnings.push(`Could not read the ${label}. Please enter it.`));
   const benTotal = beneficiaries.filter((b) => b.designation === 'primary').reduce((s, b) => s + b.percent, 0);
-  if (beneficiaries.length && benTotal !== 100) warnings.push(`Primary beneficiary shares add up to ${benTotal}%, not 100%. Some rows may not have been read.`);
+  const unread = beneficiaries.filter((b) => !b.percent).length;
+  const guessed = beneficiaries.filter((b) => b.designationGuessed);
+  if (guessed.length) warnings.push(`The designation (primary/secondary, revocable/irrevocable) of ${guessed.map((b) => b.name.fullName).join(', ')} could not be read. It was set to ${guessed.map((b) => `${b.designation === 'secondary' ? 'Secondary' : 'Primary'} · Revocable`).join(', ')}; please check it below.`);
+  if (unread) warnings.push(`The share (%) of ${unread === 1 ? 'one beneficiary' : `${unread} beneficiaries`} could not be read. Please enter it below.`);
+  else if (beneficiaries.length && benTotal !== 100) warnings.push(`Primary beneficiary shares add up to ${benTotal}%, not 100%. Please check the shares below.`);
   return report;
 }

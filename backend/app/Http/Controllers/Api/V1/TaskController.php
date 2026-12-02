@@ -82,6 +82,14 @@ class TaskController extends Controller
         return ApiResponse::success(TaskService::presentAppointment($s->setAppointmentDone($s->findAppointment($id), false)));
     }
 
+    /** POST /appointments/{id}/status — {status: scheduled|done|rescheduled|cancelled|no_show, date?, time?} (date for rescheduled). */
+    public function appointmentStatus(Request $r, string $id): JsonResponse
+    {
+        $s = $this->svc($r);
+
+        return ApiResponse::success(TaskService::presentAppointment($s->setAppointmentStatus($s->findAppointment($id), $r->all())));
+    }
+
     /** DELETE /appointments/{id} — only the advisor's own (others get 404). */
     public function destroyAppointment(Request $r, string $id): Response
     {

@@ -9,6 +9,7 @@ import {
   ClipboardCheck,
   FileCheck2,
   Handshake,
+  MessagesSquare,
   KanbanSquare,
   ListChecks,
   Mail,
@@ -59,6 +60,7 @@ const eventStyle: Record<EventType, { icon: LucideIcon; cls: string }> = {
   Birthday: { icon: Cake, cls: 'bg-gold-50 text-gold-600' },
   'Policy Anniversary': { icon: CalendarHeart, cls: 'bg-gold-50 text-gold-600' },
   Meeting: { icon: Handshake, cls: 'bg-navy-50 text-navy-600' },
+  Consultation: { icon: MessagesSquare, cls: 'bg-navy-50 text-navy-600' },
   'Policy Review': { icon: ClipboardCheck, cls: 'bg-teal-50 text-teal-700' },
   Delivery: { icon: Truck, cls: 'bg-teal-50 text-teal-700' },
 };

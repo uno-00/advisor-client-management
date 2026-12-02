@@ -9,6 +9,7 @@ import { useToast } from '@/context/ToastContext';
 import { useQuickCreateClient } from '@/features/clients/hooks';
 import { useCreateTask } from '@/features/tasks/hooks';
 import { useCreateAppointment } from '@/features/appointments/hooks';
+import { APPOINTMENT_TYPES } from '@/features/appointments/constants';
 import { applyServerErrors, userMessage } from '@/services';
 import { cn } from '@/lib/utils';
 import { dayOffset } from '@/lib/manila';
@@ -230,14 +231,14 @@ function EventForm({ onDone, setSubmitting, date }: FormProps) {
     formState: { errors },
   } = useForm<QuickEventValues>({
     resolver: zodResolver(quickEventSchema),
-    defaultValues: { type: 'Meeting', clientName: '', title: '', date: date ?? dayOffset(1), detail: '' },
+    defaultValues: { type: 'Meeting', clientName: '', title: '', date: date ?? dayOffset(1), time: '', detail: '' },
   });
 
   const onSubmit = async (v: QuickEventValues) => {
     setFormError(null);
     setSubmitting(true);
     try {
-      await create.mutateAsync({ ...v, detail: v.detail || undefined });
+      await create.mutateAsync({ ...v, time: v.time || undefined, detail: v.detail || undefined });
       toast({ kind: 'success', title: 'Appointment scheduled', description: `${v.title} · ${v.clientName}` });
       onDone();
     } catch (e) {
@@ -252,13 +253,16 @@ function EventForm({ onDone, setSubmitting, date }: FormProps) {
       <FormAlert message={formError} />
       <Field label="Type" htmlFor="type" required>
         <Select id="type" {...register('type')}>
-          <option>Meeting</option>
-          <option>Policy Review</option>
-          <option>Delivery</option>
+          {APPOINTMENT_TYPES.map((t) => (
+            <option key={t}>{t}</option>
+          ))}
         </Select>
       </Field>
       <Field label="Date" htmlFor="date" required error={errors.date?.message}>
         <Input id="date" type="date" min={dayOffset(0)} error={errors.date?.message} {...register('date')} />
+      </Field>
+      <Field label="Time" htmlFor="evTime" hint="Optional" error={errors.time?.message}>
+        <Input id="evTime" type="time" error={errors.time?.message} {...register('time')} />
       </Field>
       <div className="sm:col-span-2">
         <Field label="Client" htmlFor="evClient" required error={errors.clientName?.message}>

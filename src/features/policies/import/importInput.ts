@@ -1,7 +1,7 @@
 // Turns what was read from a Policy Information Report (plus the advisor's corrections in the preview) into the
 // payload for api.policies.importReport. Pure, so it is unit-tested.
 import type { ImportReportClient, ImportReportInput } from '@/types/policies';
-import type { PaymentMethod, PaymentMode, PolicyStatus, ProductType } from '@/types/domain';
+import type { BeneficiaryDesignation, PaymentMethod, PaymentMode, PolicyStatus, ProductType } from '@/types/domain';
 import { pesosToCents } from '@/lib/money';
 import { daysFromToday } from '@/lib/manila';
 import type { PolicyReport } from './prismReport';
@@ -16,8 +16,14 @@ export interface ImportEdits {
   modalPremium: string;
   mode: PaymentMode | '';
   paymentMethod: PaymentMethod;
-  /** Policy Delivery: 'delivered' for an older policy (the default when issued over 60 days ago). */
+  /** Policy Delivery (After Sales): 'delivered' for an older policy (the default when issued over 60 days ago). */
   delivery: 'delivered' | 'for_delivery';
+  /** Beneficiary shares (%), one per beneficiary on the report, in order. OCR often misses them, so they are editable. */
+  beneficiaryPercents: string[];
+  /** Primary or secondary, one per beneficiary (the "P"/"S" of the code, e.g. "S-RE"), correctable in the preview. */
+  beneficiaryDesignations: BeneficiaryDesignation[];
+  /** Irrevocable (IR) or revocable (RE), one per beneficiary, correctable in the preview. */
+  beneficiaryIrrevocable: boolean[];
   /** '' = create a new client from `client`. */
   clientId: string;
   client: Required<Pick<ImportReportClient, 'firstName' | 'lastName'>> & { middleName: string; birthDate: string; phone: string; email: string; address: string; mailingAddress: string };
@@ -35,6 +41,9 @@ export function initialEdits(r: PolicyReport, clientId = ''): ImportEdits {
     mode: r.mode ?? '',
     paymentMethod: r.paymentMethod ?? 'other',
     delivery: issued && daysFromToday(issued) < -60 ? 'delivered' : 'for_delivery',
+    beneficiaryPercents: r.beneficiaries.map((b) => (b.percent ? String(b.percent) : '')),
+    beneficiaryDesignations: r.beneficiaries.map((b) => b.designation),
+    beneficiaryIrrevocable: r.beneficiaries.map((b) => b.irrevocable),
     clientId,
     client: {
       firstName: r.owner?.firstName ?? '',
@@ -79,8 +88,8 @@ export function toTitle(s: string): string {
     .join(' ');
 }
 
-/** Problems that block saving (shown next to the Save button). */
-export function blockingIssues(e: ImportEdits): string[] {
+/** Problems that block saving (shown next to the Save button). `r`: the report, for the beneficiary shares. */
+export function blockingIssues(e: ImportEdits, r?: Pick<PolicyReport, 'beneficiaries'>): string[] {
   const out: string[] = [];
   if (!/^[A-Z0-9][A-Z0-9-]{3,19}$/i.test(e.policyNumber.trim())) out.push('Enter the policy number (4–20 letters or numbers).');
   if (e.productName.trim().length < 2) out.push('Enter the plan description.');
@@ -90,6 +99,18 @@ export function blockingIssues(e: ImportEdits): string[] {
   if (premium === null || premium < 100_00) out.push('Enter the modal premium (at least ₱100).');
   if (!e.mode) out.push('Choose the billing frequency.');
   if (!e.clientId && (!e.client.firstName.trim() || !e.client.lastName.trim())) out.push('Enter the client’s first and last name.');
+  if (r?.beneficiaries.length) {
+    const pcts = e.beneficiaryPercents.map((p) => Number(p.trim()));
+    if (pcts.some((p, i) => !e.beneficiaryPercents[i]?.trim() || !Number.isInteger(p) || p < 1 || p > 100)) out.push('Enter each beneficiary’s share (a whole number from 1 to 100).');
+    else {
+      const des = r.beneficiaries.map((b, i) => e.beneficiaryDesignations?.[i] ?? b.designation);
+      const total = (d: BeneficiaryDesignation) => des.reduce((s, x, i) => s + (x === d ? pcts[i] : 0), 0);
+      const hasSecondary = des.includes('secondary');
+      if (hasSecondary && !des.includes('primary')) out.push('Secondary beneficiaries need at least one primary beneficiary.');
+      if (des.includes('primary') && total('primary') !== 100) out.push(`${hasSecondary ? 'Primary beneficiary shares' : 'Beneficiary shares'} total ${total('primary')}%. They must total exactly 100%.`);
+      if (hasSecondary && total('secondary') !== 100) out.push(`Secondary beneficiary shares total ${total('secondary')}%. They must total exactly 100%.`);
+    }
+  }
   return out;
 }
 
@@ -122,7 +143,7 @@ export function toImportInput(r: PolicyReport, e: ImportEdits): ImportReportInpu
       paymentMethod: e.paymentMethod,
       sumAssuredCents: r.sumAssuredCents,
       insured: insuredIsOwner ? { name: ownerName || r.owner?.fullName || '', relationship: 'self' } : { name: r.insured!.fullName, relationship: 'other' },
-      beneficiaries: r.beneficiaries.map((b) => ({ name: b.name.fullName, relationship: b.relationship, birthDate: b.birthDate, percent: b.percent, designation: b.designation, irrevocable: b.irrevocable })),
+      beneficiaries: r.beneficiaries.map((b, i) => ({ name: b.name.fullName, relationship: b.relationship, birthDate: b.birthDate, percent: Number(e.beneficiaryPercents[i]) || b.percent, designation: e.beneficiaryDesignations?.[i] ?? b.designation, irrevocable: e.beneficiaryIrrevocable?.[i] ?? b.irrevocable })),
       planCode: r.planCode,
       effectiveDate: r.effectiveDate,
       branchName: r.branchName ? toTitle(r.branchName) : undefined,

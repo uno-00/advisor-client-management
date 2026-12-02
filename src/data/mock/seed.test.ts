@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { setClock } from '@/lib/manila';
+import { daysFromToday, setClock } from '@/lib/manila';
 import { isOverdue, daysOverdue } from '@/lib/premiums';
 import { buildSeed } from './seed';
 
@@ -19,7 +19,7 @@ describe('mock seed covers every module with consistent data', () => {
     expect(s.clients.length).toBe(120);
     expect(s.policies.length).toBeGreaterThan(100);
     for (const [name, list] of Object.entries({
-      installments: s.installments, tasks: s.tasks, opportunities: s.opportunities, reviews: s.reviews, deliveries: s.deliveries,
+      installments: s.installments, tasks: s.tasks, opportunities: s.opportunities, appointments: s.appointments,
       afterSales: s.afterSales, newBusiness: s.newBusiness, lapseFollowUps: s.lapseFollowUps, templates: s.templates, drafts: s.drafts,
       imports: s.imports, backups: s.backups, audit: s.audit,
     })) {
@@ -28,8 +28,6 @@ describe('mock seed covers every module with consistent data', () => {
   });
 
   it('every record points at a client and policy that exist', () => {
-    s.reviews.forEach((r) => { expect(clientIds.has(r.clientId)).toBe(true); expect(policyIds.has(r.policyId)).toBe(true); });
-    s.deliveries.forEach((d) => { expect(clientIds.has(d.clientId)).toBe(true); expect(policyIds.has(d.policyId)).toBe(true); });
     s.afterSales.forEach((a) => { expect(clientIds.has(a.clientId)).toBe(true); expect(policyIds.has(a.policyId!)).toBe(true); });
     s.newBusiness.forEach((n) => expect(clientIds.has(n.clientId)).toBe(true));
     s.drafts.forEach((d) => expect(clientIds.has(d.clientId)).toBe(true));
@@ -38,28 +36,28 @@ describe('mock seed covers every module with consistent data', () => {
   });
 
   it('ids are unique within each collection', () => {
-    for (const list of [s.reviews, s.deliveries, s.afterSales, s.newBusiness, s.lapseFollowUps, s.drafts, s.templates, s.policies, s.clients]) {
+    for (const list of [s.appointments, s.afterSales, s.newBusiness, s.lapseFollowUps, s.drafts, s.templates, s.policies, s.clients]) {
       expect(distinct(list.map((x) => x.id))).toBe(list.length);
     }
   });
 
   it('shows a realistic mix of statuses in every workflow module', () => {
-    expect(distinct(s.reviews.map((r) => r.status))).toBeGreaterThanOrEqual(3);
-    expect(distinct(s.deliveries.map((d) => d.status))).toBe(4);
-    expect(distinct(s.afterSales.map((a) => a.status))).toBe(2);
+    expect(distinct(s.afterSales.map((a) => a.stage))).toBe(4);
+    expect(distinct(s.afterSales.filter((a) => a.type === 'policy_delivery').map((a) => a.stage))).toBe(4);
+    expect(distinct(s.appointments.map((a) => a.type))).toBeGreaterThanOrEqual(3);
     expect(distinct(s.newBusiness.map((n) => n.stage))).toBeGreaterThanOrEqual(5);
     expect(distinct(s.drafts.map((d) => d.status))).toBeGreaterThanOrEqual(5);
     expect(distinct(s.opportunities.map((o) => o.stage))).toBe(8);
   });
 
-  it('has overdue reviews, overdue premiums at/after the lapse threshold, and pending approvals to act on', () => {
-    expect(s.reviews.some((r) => r.status !== 'completed' && r.dueDate < '2026-11-26')).toBe(true);
+  it('has an appointment needing an update, overdue premiums at/after the lapse threshold, and pending approvals to act on', () => {
+    expect(s.appointments.some((a) => !a.completed && daysFromToday(a.date) < 0)).toBe(true);
     expect(s.installments.some((i) => isOverdue(i) && daysOverdue(i) >= 5)).toBe(true);
     expect(s.drafts.filter((d) => d.status === 'pending_approval').length).toBeGreaterThanOrEqual(5);
   });
 
-  it('signed deliveries carry a document name; sent emails carry a sent time; nothing is sent without approval first', () => {
-    s.deliveries.filter((d) => d.status === 'signed_returned').forEach((d) => expect(d.signedDocumentName).toBeTruthy());
+  it('completed follow-ups carry a date; sent emails carry a sent time; nothing is sent without approval first', () => {
+    s.afterSales.filter((a) => a.stage === 'completed').forEach((a) => expect(a.completedDate).toBeTruthy());
     s.drafts.filter((d) => d.status === 'sent').forEach((d) => expect(d.sentAt).toBeTruthy());
     s.drafts.filter((d) => d.status === 'pending_approval').forEach((d) => expect(d.sentAt).toBeUndefined());
   });
@@ -73,7 +71,7 @@ describe('mock seed covers every module with consistent data', () => {
 
   it('is deterministic', () => {
     const again = buildSeed();
-    expect(again.reviews).toEqual(s.reviews);
+    expect(again.afterSales).toEqual(s.afterSales);
     expect(again.newBusiness).toEqual(s.newBusiness);
     expect(again.drafts.map((d) => d.subject)).toEqual(s.drafts.map((d) => d.subject));
   });

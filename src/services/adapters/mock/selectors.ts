@@ -15,7 +15,7 @@ import type {
   TaskCompletionPoint,
 } from '@/types/dashboard';
 import { addDays, addMonths, daysFromToday, diffDays, endOfMonth, monthKey, monthLabel, nextOccurrence, startOfMonth, todayManila } from '@/lib/manila';
-import { annualPremiumCents, balanceCents, daysOverdue, installmentStatus, isOverdue, paidCents } from '@/lib/premiums';
+import { annualPremiumCents, balanceCents, daysOverdue, installmentStatus, isOverdue, owesPremiums, paidCents } from '@/lib/premiums';
 
 /** Settings placeholder until the Settings module owns targets (monthly APE target, centavos). */
 export const DEFAULT_MONTHLY_TARGET_CENTS = 1_200_000_00;
@@ -23,7 +23,7 @@ export const DEFAULT_MONTHLY_TARGET_CENTS = 1_200_000_00;
 export const DEFAULT_LAPSE_DAYS = 5;
 
 const isActivePolicy = (p: Policy) => p.status === 'in_force' || p.status === 'reinstated';
-const isClientRecord = (c: Client) => !c.archivedAt && (c.status === 'active' || c.status === 'inactive');
+const isClientRecord = (c: Client) => !c.archivedAt && c.status !== 'prospect';
 export const fullName = (c: Pick<Client, 'firstName' | 'lastName'>) => `${c.firstName} ${c.lastName}`;
 
 export function clientIndex(data: SeedData) {
@@ -40,7 +40,8 @@ function liveInstallments(data: SeedData): Installment[] {
 }
 
 export function anticipatedLapseCount(data: SeedData, lapseDays = DEFAULT_LAPSE_DAYS): number {
-  const lapsingPolicies = new Set(liveInstallments(data).filter((i) => isOverdue(i) && daysOverdue(i) >= lapseDays).map((i) => i.policyId));
+  const owing = new Set(data.policies.filter((p) => isActivePolicy(p) && owesPremiums(p)).map((p) => p.id));
+  const lapsingPolicies = new Set(liveInstallments(data).filter((i) => owing.has(i.policyId)).filter((i) => isOverdue(i) && daysOverdue(i) >= lapseDays).map((i) => i.policyId));
   return lapsingPolicies.size;
 }
 

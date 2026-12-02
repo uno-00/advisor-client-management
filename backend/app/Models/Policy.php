@@ -6,7 +6,6 @@ use App\Models\Concerns\BelongsToUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 /** A policy owned by one client. Never deleted: closed policies are cancelled / surrendered / matured / declined. */
@@ -82,16 +81,6 @@ class Policy extends Model
         return $this->hasMany(Installment::class)->orderBy('due_date');
     }
 
-    public function reviews(): HasMany
-    {
-        return $this->hasMany(PolicyReview::class);
-    }
-
-    public function delivery(): HasOne
-    {
-        return $this->hasOne(PolicyDelivery::class);
-    }
-
     public function documents(): MorphMany
     {
         return $this->morphMany(Document::class, 'documentable');
@@ -100,5 +89,14 @@ class Policy extends Model
     public function isActive(): bool
     {
         return in_array($this->status, self::ACTIVE_STATUSES, true);
+    }
+
+    /**
+     * Premiums are still expected: an active policy that is not fully paid, not premium-waived and not single pay.
+     * Only these get a premium schedule, premium reminders and Anticipated Lapses.
+     */
+    public function owesPremiums(): bool
+    {
+        return $this->isActive() && $this->mode !== 'single' && ! in_array($this->premium_status, ['fully_paid', 'waived'], true);
     }
 }

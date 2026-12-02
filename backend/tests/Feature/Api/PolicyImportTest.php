@@ -124,13 +124,13 @@ class PolicyImportTest extends TestCase
         $this->travelTo(Carbon::parse('2026-11-29 09:00', 'Asia/Manila'));
         $this->actingAs(User::factory()->create());
 
-        // Old policy: already delivered.
+        // Old policy: already delivered, so its Policy Delivery follow-up (After Sales) is completed.
         $old = $this->postJson('/api/v1/policies/import', array_merge($this->report(), ['delivery' => 'delivered']))->json('data.policyId');
-        $this->getJson('/api/v1/deliveries')->assertJsonCount(1, 'data')->assertJsonPath('data.0.status', 'delivered')->assertJsonPath('data.0.policyId', $old);
+        $this->getJson('/api/v1/after-sales')->assertJsonCount(1, 'data')->assertJsonPath('data.0.type', 'policy_delivery')->assertJsonPath('data.0.stage', 'completed')->assertJsonPath('data.0.policyId', $old);
 
-        // New policy: for delivery (default).
+        // New policy: to deliver (default): the follow-up starts at Initial Email.
         $this->postJson('/api/v1/policies/import', $this->report(['client' => ['firstName' => 'Juan', 'lastName' => 'Cruz'], 'policy' => ['policyNumber' => '99990002', 'issueDate' => '2026-11-20', 'paidToDate' => '2026-12-20']]))->assertCreated();
-        $this->getJson('/api/v1/deliveries?status=for_delivery')->assertJsonCount(1, 'data')->assertJsonPath('data.0.policyNumber', '99990002');
+        $this->getJson('/api/v1/after-sales?stage=initial_email')->assertJsonCount(1, 'data')->assertJsonPath('data.0.policyNumber', '99990002');
         $this->getJson('/api/v1/payments?q=99990002')->assertJsonPath('meta.total', 1);
     }
 

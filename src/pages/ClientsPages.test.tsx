@@ -184,6 +184,49 @@ describe('Client profile', () => {
     expect((await mockApi.clients.get(prospect.id)).status).toBe('active');
   });
 
+  // Regression: a client whose first policy is older than 2015 (the issue date comes from the policy) could not be
+  // edited at all — the hidden issue-year check failed and Save did nothing.
+  it('edits sex, civil status and occupation of a client whose first policy is from 2009', async () => {
+    const c = getState().clients.find((x) => x.status === 'active' && !x.archivedAt)!;
+    c.clientSince = '2009-06-15';
+    renderAt(`/clients/${c.id}`);
+    await screen.findByRole('heading', { name: `${c.firstName} ${c.lastName}` }, SLOW);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit personal information' }));
+    const drawer = await screen.findByRole('dialog', { name: `Edit ${c.firstName} ${c.lastName}` });
+    expect(within(drawer).queryByLabelText(/monthly income/i)).not.toBeInTheDocument();
+    expect((within(drawer).getByLabelText(/issue year/i) as HTMLSelectElement).value).toBe('2009');
+
+    await userEvent.selectOptions(within(drawer).getByLabelText('Sex'), 'female');
+    await userEvent.selectOptions(within(drawer).getByLabelText('Civil status'), 'widowed');
+    await userEvent.clear(within(drawer).getByLabelText('Occupation'));
+    await userEvent.type(within(drawer).getByLabelText('Occupation'), 'Pharmacist');
+    await userEvent.clear(within(drawer).getByLabelText('Employer'));
+    await userEvent.type(within(drawer).getByLabelText('Employer'), 'City Hospital');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Client updated', {}, SLOW)).toBeInTheDocument();
+    expect(getState().clients.find((x) => x.id === c.id)).toMatchObject({ sex: 'female', civilStatus: 'widowed', occupation: 'Pharmacist', employer: 'City Hospital', clientSince: '2009-06-15' });
+  });
+
+  it('marks a client as an Orphaned Client (issue years back to 1980), and a blocked save says what to fix', async () => {
+    const c = getState().clients.find((x) => x.status === 'active' && !x.archivedAt)!;
+    renderAt(`/clients/${c.id}?edit=1`);
+    const drawer = await screen.findByRole('dialog', { name: `Edit ${c.firstName} ${c.lastName}` }, SLOW);
+    const status = within(drawer).getByLabelText(/^status/i);
+    expect(within(status).getByRole('option', { name: 'Orphaned Client' })).toBeInTheDocument();
+    await userEvent.selectOptions(status, 'orphaned');
+    await userEvent.selectOptions(within(drawer).getByLabelText(/issue year/i), '1998');
+
+    await userEvent.clear(within(drawer).getByLabelText(/first name/i));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    expect(await within(drawer).findByText(/Not saved yet\. Please check: First name/)).toBeInTheDocument();
+
+    await userEvent.type(within(drawer).getByLabelText(/first name/i), c.firstName);
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Client updated', {}, SLOW)).toBeInTheDocument();
+    expect(getState().clients.find((x) => x.id === c.id)).toMatchObject({ status: 'orphaned', clientSince: '1998-01-01' });
+    expect(await screen.findAllByText('Orphaned Client', {}, SLOW)).not.toHaveLength(0);
+  });
+
   it('shows a clear message for an unknown client', async () => {
     renderAt('/clients/does-not-exist');
     expect(await screen.findByText('Client not found', {}, SLOW)).toBeInTheDocument();

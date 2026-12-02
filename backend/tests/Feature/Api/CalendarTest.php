@@ -5,8 +5,6 @@ namespace Tests\Feature\Api;
 use App\Models\AfterSale;
 use App\Models\Appointment;
 use App\Models\Policy;
-use App\Models\PolicyDelivery;
-use App\Models\PolicyReview;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -44,10 +42,10 @@ class CalendarTest extends TestCase
         $this->make(Task::class, ['user_id' => $u->id, 'title' => 'Late follow-up', 'due_date' => '2026-06-03', 'priority' => 'Medium', 'status' => 'Pending', 'category' => 'Follow-up']);
         $this->make(Task::class, ['user_id' => $u->id, 'title' => 'Next month', 'due_date' => '2026-07-02', 'priority' => 'Medium', 'status' => 'Pending', 'category' => 'Follow-up']);
         $this->make(Appointment::class, ['user_id' => $u->id, 'client_id' => $rosa->id, 'type' => 'Meeting', 'title' => 'Coffee and review', 'date' => '2026-06-18', 'time' => '14:00', 'detail' => 'SM Megamall']);
-        PolicyReview::query()->where('policy_id', $policy->id)->delete();
-        $this->make(PolicyReview::class, ['policy_id' => $policy->id, 'due_date' => '2026-06-20', 'status' => 'scheduled', 'scheduled_date' => '2026-06-25']);
-        PolicyDelivery::query()->updateOrCreate(['policy_id' => $policy->id], ['status' => 'scheduled', 'scheduled_date' => '2026-06-22']);
-        $this->make(AfterSale::class, ['user_id' => $u->id, 'client_id' => $rosa->id, 'policy_id' => $policy->id, 'type' => 'check_in', 'status' => 'open', 'due_date' => '2026-06-05']);
+        $this->make(Appointment::class, ['user_id' => $u->id, 'client_id' => $rosa->id, 'type' => 'Policy Review', 'title' => 'Policy review · PL-7001', 'date' => '2026-06-25', 'status' => 'rescheduled']);
+        $this->make(Appointment::class, ['user_id' => $u->id, 'client_id' => $rosa->id, 'type' => 'Consultation', 'title' => 'Called off', 'date' => '2026-06-09', 'status' => 'cancelled', 'completed_at' => '2026-06-09 10:00']);
+        // After Sales follow-ups (Policy Delivery included) have a status stage, not a date: they are not on the calendar.
+        $this->make(AfterSale::class, ['user_id' => $u->id, 'client_id' => $rosa->id, 'policy_id' => $policy->id, 'type' => 'check_in', 'stage' => 'pending', 'status' => 'open']);
 
         $events = collect($this->getJson('/api/v1/calendar?from=2026-06-01&to=2026-06-30')->assertOk()->json('data'));
         $by = fn (string $kind) => $events->where('kind', $kind)->values();
@@ -58,8 +56,9 @@ class CalendarTest extends TestCase
         $this->assertSame('09:30', $by('task')->firstWhere('title', 'Call about requirements')['time']);
         $this->assertFalse($events->contains('title', 'Next month'));
 
-        $this->assertSame(['date' => '2026-06-18', 'time' => '14:00', 'clientName' => 'Rosa Lim', 'href' => "/clients/{$rosa->id}"], array_intersect_key($by('appointment')[0], array_flip(['date', 'time', 'clientName', 'href'])));
-        $this->assertSame('Meeting · SM Megamall', $by('appointment')[0]['detail']);
+        $coffee = $by('appointment')->firstWhere('title', 'Coffee and review');
+        $this->assertSame(['date' => '2026-06-18', 'time' => '14:00', 'clientName' => 'Rosa Lim', 'href' => "/clients/{$rosa->id}"], array_intersect_key($coffee, array_flip(['date', 'time', 'clientName', 'href'])));
+        $this->assertSame('Meeting · SM Megamall', $coffee['detail']);
 
         $birthdays = $by('birthday');
         $this->assertCount(1, $birthdays); // the inactive client gets none
@@ -70,9 +69,12 @@ class CalendarTest extends TestCase
         $this->assertSame(['Premium due · PL-7001', '/payments', 'Rosa Lim'], [$premium['title'], $premium['href'], $premium['clientName']]);
         $this->assertArrayNotHasKey('overdue', $premium); // not due yet
 
-        $this->assertSame(['2026-06-25', 'Policy review · PL-7001'], [$by('review')[0]['date'], $by('review')[0]['title']]);
-        $this->assertSame('2026-06-22', $by('delivery')[0]['date']);
-        $this->assertSame(['2026-06-05', 'Check-in', true], [$by('after_sales')[0]['date'], $by('after_sales')[0]['title'], $by('after_sales')[0]['overdue']]);
+        $review = $by('appointment')->firstWhere('title', 'Policy review · PL-7001');
+        $this->assertSame(['2026-06-25', 'rescheduled', false], [$review['date'], $review['appointmentStatus'], $review['done'] ?? false]);
+        $off = $by('appointment')->firstWhere('title', 'Called off');
+        $this->assertSame(['cancelled', true], [$off['appointmentStatus'], $off['done']]);
+        $this->assertArrayNotHasKey('overdue', $off); // closed: never overdue
+        $this->assertEmpty($events->whereNotIn('kind', ['appointment', 'birthday', 'anniversary', 'premium', 'task']));
 
         // Ordered by date, then time.
         $this->assertSame($events->pluck('date')->sort()->values()->all(), $events->pluck('date')->all());

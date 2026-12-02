@@ -5,6 +5,7 @@ namespace Tests\Feature\Api;
 use App\Models\Client;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\AdvisorData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -67,6 +68,44 @@ class ClientsApiTest extends TestCase
         $this->getJson('/api/v1/clients/tags')->assertJsonPath('data', ['Family']);
         // income band is stored encrypted
         $this->assertNotSame('50k_100k', \DB::table('clients')->where('id', $id)->value('income_band'));
+    }
+
+    /**
+     * Regression: registering a policy issued before 2015 sets the client's issue date to it, and then every edit was
+     * refused (the issue year had to be 2015 or later), so sex, civil status and occupation could not be changed.
+     */
+    public function test_a_client_with_an_old_policy_can_still_be_edited(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $id = $this->postJson('/api/v1/clients', $this->payload())->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/policies', [
+            'ownerId' => $id, 'policyNumber' => 'PL-2009', 'productName' => 'Sample Plan', 'productType' => 'life', 'status' => 'in_force',
+            'issueDate' => '2009-06-15', 'premiumCents' => 200000, 'mode' => 'annual', 'paymentMethod' => 'gcash',
+            'insured' => ['name' => 'Maria Santos', 'relationship' => 'self'], 'beneficiaries' => [],
+        ])->assertCreated();
+        $since = $this->getJson("/api/v1/clients/{$id}")->assertJsonPath('data.clientSince', '2009-06-15')->json('data.clientSince');
+
+        $this->putJson("/api/v1/clients/{$id}", $this->payload(['clientSince' => $since, 'sex' => 'female', 'civilStatus' => 'widowed', 'occupation' => 'Pharmacist', 'employer' => 'City Hospital']))->assertOk();
+        $this->getJson("/api/v1/clients/{$id}")->assertJsonPath('data.sex', 'female')->assertJsonPath('data.civilStatus', 'widowed')
+            ->assertJsonPath('data.occupation', 'Pharmacist')->assertJsonPath('data.employer', 'City Hospital')->assertJsonPath('data.clientSince', '2009-06-15');
+        // Still no earlier than what was saved for this client.
+        $this->putJson("/api/v1/clients/{$id}", $this->payload(['clientSince' => '2005-01-01']))->assertStatus(422)->assertJsonPath('errors.clientSince.0', 'The issue year can go back to 2009 at the earliest.');
+    }
+
+    /** Orphaned Client: inherited from an advisor who left; a client like any other, with issue years back to 1980. */
+    public function test_orphaned_client_status(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $this->postJson('/api/v1/clients', $this->payload(['clientSince' => '2010-01-01']))->assertStatus(422)->assertJsonPath('errors.clientSince.0', 'The issue year can go back to 2015 at the earliest.');
+        $id = $this->postJson('/api/v1/clients', $this->payload(['status' => 'orphaned', 'clientSince' => '1998-01-01']))->assertCreated()->json('data.id');
+        $this->getJson("/api/v1/clients/{$id}")->assertJsonPath('data.status', 'orphaned')->assertJsonPath('data.clientSince', '1998-01-01');
+        $this->getJson('/api/v1/clients?status=orphaned')->assertJsonPath('meta.total', 1);
+        $this->postJson('/api/v1/clients', $this->payload(['firstName' => 'Ana', 'phone' => '0918 000 0000', 'email' => 'ana@example.com', 'status' => 'orphaned', 'clientSince' => '1975-01-01']))
+            ->assertStatus(422)->assertJsonPath('errors.clientSince.0', 'The issue year can go back to 1980 at the earliest.');
+        $this->postJson('/api/v1/clients', $this->payload(['status' => 'former']))->assertStatus(422)->assertJsonValidationErrors(['status']);
+        // Counted as a client (reports), not a prospect.
+        $this->getJson('/api/v1/reports/overview?months=12')->assertOk();
+        $this->assertTrue(AdvisorData::isClientRecord(Client::find($id)));
     }
 
     public function test_validation_uses_frontend_field_names(): void

@@ -1,5 +1,6 @@
-// One appointment: when, with whom (link to the client's profile when they are one of the advisor's clients), notes;
-// tick it off (it took place) or reopen it, or delete it. Used by Tasks & Follow-ups and by the Calendar.
+// One appointment: when, with whom (link to the client's profile when they are one of the advisor's clients), status,
+// notes; tick it off (it took place) or reopen it, or delete it. Used by Appointments/Meetings/Consultation, Tasks &
+// Follow-ups and the Calendar. Cancelled, no-show and rescheduled are set on the Appointments page.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, RotateCcw, Trash2, UserRound } from 'lucide-react';
@@ -10,6 +11,8 @@ import { ConfirmDialog } from '@/components/feedback/ConfirmDialog';
 import { useToast } from '@/context/ToastContext';
 import { useCrmMutation } from '@/features/modules/hooks';
 import { api, userMessage } from '@/services';
+import type { AppointmentStatus } from '@/types/domain';
+import { APPOINTMENT_STATUS_LABEL, APPOINTMENT_STATUS_TONE } from './constants';
 
 export interface AppointmentView {
   id: string;
@@ -20,6 +23,7 @@ export interface AppointmentView {
   clientName?: string;
   clientId?: string;
   notes?: string;
+  status?: AppointmentStatus;
   completed?: boolean;
 }
 
@@ -71,7 +75,12 @@ export function AppointmentDialog({ appt: a, onClose }: { appt: AppointmentView;
           <div className="flex gap-3">
             <dt className="w-20 shrink-0 text-slate-500">When</dt>
             <dd className="text-slate-900">
-              {when} {a.completed && <Badge tone="success" className="ml-1">Done</Badge>}
+              {when}{' '}
+              {a.status && a.status !== 'scheduled' ? (
+                <Badge tone={APPOINTMENT_STATUS_TONE[a.status]} className="ml-1">{APPOINTMENT_STATUS_LABEL[a.status]}</Badge>
+              ) : (
+                a.completed && <Badge tone="success" className="ml-1">Done</Badge>
+              )}
             </dd>
           </div>
           <div className="flex gap-3">

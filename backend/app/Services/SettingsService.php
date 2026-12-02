@@ -40,7 +40,7 @@ final class SettingsService
         $rules = array_replace(AdvisorSetting::DEFAULT_REMINDER_RULES, array_filter((array) ($s->reminder_rules ?? []), 'is_array')); // per rule, never merge day lists
 
         return [
-            'profile' => array_filter(['name' => $u->name, 'email' => $u->email, 'phone' => $u->phone ?? '', 'agency' => $u->agency ?? '', 'licenseNo' => $u->license_no], fn ($v) => $v !== null),
+            'profile' => array_filter(['name' => $u->name, 'email' => $u->email, 'phone' => $u->phone ?? '', 'agency' => $u->agency ?? '', 'licenseNo' => $u->license_no, 'calendlyUrl' => $u->calendly_url], fn ($v) => $v !== null),
             'automation' => [
                 'birthdays' => $rules['birthdays'], 'anniversaries' => $rules['anniversaries'], 'premiumReminders' => $rules['premiumReminders'], 'policyReviews' => $rules['policyReviews'],
                 'lapseThresholdDays' => $s->lapse_threshold_days, 'requireApproval' => true,
@@ -76,8 +76,12 @@ final class SettingsService
         if (mb_strlen((string) ($p['licenseNo'] ?? '')) > 30) {
             $e->add('licenseNo', 'Keep it under 30 characters.');
         }
+        $calendly = trim((string) ($p['calendlyUrl'] ?? ''));
+        if ($calendly !== '' && (mb_strlen($calendly) > 255 || ! preg_match('~^https://(www\.)?calendly\.com/[^\s]+$~i', $calendly))) {
+            $e->add('calendlyUrl', 'Paste your Calendly link, e.g. https://calendly.com/your-name/30min');
+        }
         $e->throwIfAny();
-        $this->user->forceFill(['name' => $name, 'email' => $email, 'phone' => Phone::normalize($p['phone']), 'agency' => trim((string) ($p['agency'] ?? '')) ?: null, 'license_no' => trim((string) ($p['licenseNo'] ?? '')) ?: null])->save();
+        $this->user->forceFill(['name' => $name, 'email' => $email, 'phone' => Phone::normalize($p['phone']), 'agency' => trim((string) ($p['agency'] ?? '')) ?: null, 'license_no' => trim((string) ($p['licenseNo'] ?? '')) ?: null, 'calendly_url' => $calendly ?: null])->save();
         $this->audit->log('Updated profile', $email, $this->user);
     }
 
@@ -218,8 +222,8 @@ final class SettingsService
             if ($emailIn !== '' && ! filter_var($emailIn, FILTER_VALIDATE_EMAIL)) {
                 $m[] = 'Email is not valid.';
             }
-            if (! in_array($status, ['prospect', 'active', 'inactive'], true)) {
-                $m[] = 'Status must be prospect, active or inactive.';
+            if (! in_array($status, ClientService::STATUSES, true)) {
+                $m[] = 'Status must be prospect, active, orphaned or inactive.';
             }
             if ($birth !== '') {
                 if (! Manila::isValidDate($birth) || Manila::daysFromToday($birth) >= 0) {

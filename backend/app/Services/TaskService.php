@@ -17,7 +17,14 @@ final class TaskService
 
     public const CATEGORIES = ['Follow-up', 'Policy Review', 'Delivery', 'After Sales', 'Meeting', 'Admin'];
 
-    public const APPOINTMENT_TYPES = ['Meeting', 'Policy Review', 'Delivery'];
+    /** Delivery is kept for older appointments; policy delivery is followed up in After Sales now. */
+    public const APPOINTMENT_TYPES = ['Meeting', 'Consultation', 'Policy Review', 'Delivery'];
+
+    /** Appointments/Meetings/Consultation: scheduled until the advisor sets what happened. */
+    public const APPOINTMENT_STATUSES = ['scheduled', 'done', 'rescheduled', 'cancelled', 'no_show'];
+
+    /** Closed: it no longer needs doing (shows as ticked off in Tasks and the Calendar). */
+    public const CLOSED_STATUSES = ['done', 'cancelled', 'no_show'];
 
     public function __construct(private readonly User $user) {}
 
@@ -49,7 +56,8 @@ final class TaskService
             'date' => $a->date->toDateString(),
             'time' => $a->time ? substr((string) $a->time, 0, 5) : null,
             'detail' => $a->detail,
-            'completed' => $a->completed_at !== null,
+            'status' => $a->status ?? 'scheduled',
+            'completed' => in_array($a->status, self::CLOSED_STATUSES, true),
         ], fn ($v) => $v !== null);
     }
 
@@ -69,13 +77,51 @@ final class TaskService
         return Appointment::ownedBy($this->user)->with('client')->find($id) ?? throw (new ModelNotFoundException)->setModel(Appointment::class);
     }
 
-    /** Ticks the appointment off (it took place), or back on. */
+    /** Ticks the appointment off (it took place), or back on (scheduled again). */
     public function setAppointmentDone(Appointment $a, bool $done): Appointment
     {
-        $a->completed_at = $done ? ($a->completed_at ?? now()) : null;
+        return $this->setAppointmentStatus($a, ['status' => $done ? 'done' : 'scheduled']);
+    }
+
+    /**
+     * Sets what happened: done, cancelled or no-show close it; "rescheduled" moves it to a new date (and time);
+     * "scheduled" opens it again.
+     */
+    public function setAppointmentStatus(Appointment $a, array $in): Appointment
+    {
+        $status = (string) ($in['status'] ?? '');
+        $e = new Errors;
+        if (! in_array($status, self::APPOINTMENT_STATUSES, true)) {
+            $e->add('status', 'Choose a status.');
+        }
+        if ($status === 'rescheduled') {
+            $date = (string) ($in['date'] ?? '');
+            if (! Manila::isValidDate($date)) {
+                $e->add('date', 'Choose the new date.');
+            } elseif (Manila::daysFromToday($date) < 0) {
+                $e->add('date', 'Choose today or a future date.');
+            }
+            $time = (string) ($in['time'] ?? '');
+            if ($time !== '' && ! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) {
+                $e->add('time', 'Enter a valid time.');
+            }
+        }
+        $e->throwIfAny();
+        $closed = in_array($status, self::CLOSED_STATUSES, true);
+        $was = $a->status;
+        $a->status = $status;
+        $a->completed_at = $closed ? ($a->completed_at ?? now()) : null;
+        if ($status === 'rescheduled') {
+            $a->date = $in['date'];
+            $a->time = ($in['time'] ?? '') !== '' ? $in['time'] : null;
+        }
         $a->save();
-        if ($done) {
-            ActivityFeed::push($this->user, 'task', "Completed {$a->type}: {$a->title}", $a->client_id);
+        if ($was !== $status) {
+            $label = ['done' => 'Completed', 'cancelled' => 'Cancelled', 'no_show' => 'No show', 'rescheduled' => 'Rescheduled', 'scheduled' => 'Reopened'][$status];
+            ActivityFeed::push($this->user, 'task', "{$label} {$a->type}: {$a->title}", $a->client_id);
+        }
+        if ($status === 'done' && $a->client) {
+            $a->client->update(['last_contacted_at' => Manila::today()]);
         }
 
         return $a;
@@ -207,12 +253,16 @@ final class TaskService
         if (! Manila::isValidDate((string) ($in['date'] ?? ''))) {
             $e->add('date', 'Choose a date.');
         }
+        $time = (string) ($in['time'] ?? '');
+        if ($time !== '' && ! preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) {
+            $e->add('time', 'Enter a valid time.');
+        }
         if (mb_strlen((string) ($in['detail'] ?? '')) > 300) {
             $e->add('detail', 'Keep it under 300 characters.');
         }
         $e->throwIfAny();
         $client = $this->matchClient($name);
-        $a = new Appointment(['type' => $in['type'], 'title' => $title, 'date' => $in['date'], 'detail' => trim((string) ($in['detail'] ?? '')) ?: null, 'client_id' => $client?->id, 'contact_name' => $client ? null : $name]);
+        $a = new Appointment(['type' => $in['type'], 'title' => $title, 'date' => $in['date'], 'time' => $time !== '' ? $time : null, 'detail' => trim((string) ($in['detail'] ?? '')) ?: null, 'client_id' => $client?->id, 'contact_name' => $client ? null : $name]);
         $a->user_id = $this->user->id;
         $a->save();
         ActivityFeed::push($this->user, 'client', "{$a->type} scheduled with {$name}", $client?->id);

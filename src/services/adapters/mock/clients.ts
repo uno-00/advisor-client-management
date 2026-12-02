@@ -8,7 +8,7 @@ import { ageOn, daysFromToday, isValidISODate, nextOccurrence, todayManila } fro
 import { annualPremiumCents, balanceCents, isOverdue } from '@/lib/premiums';
 import { isPhMobile, normalizePhone } from '@/lib/phone';
 import { validateUpload } from '@/lib/files';
-import { FIRST_CLIENT_YEAR } from '@/lib/clientSince';
+import { firstIssueYear } from '@/lib/clientSince';
 import { uid } from '@/lib/utils';
 import { simulate } from './db';
 import { fullName } from './selectors';
@@ -86,9 +86,10 @@ function filtered(s: MockState, p: ClientListParams): ClientRow[] {
 }
 
 /** Server-side re-validation (never trust the form). Returns field → messages keyed like the form fields. */
-function validate(input: ClientInput): Record<string, string[]> {
+function validate(input: ClientInput, existing?: Client): Record<string, string[]> {
   const e: Record<string, string[]> = {};
   const add = (k: string, m: string) => (e[k] = [...(e[k] ?? []), m]);
+  if (!['prospect', 'active', 'orphaned', 'inactive'].includes(input.status)) add('status', 'Choose a status.');
   if (!input.firstName.trim()) add('firstName', 'First name is required.');
   if (!input.lastName.trim()) add('lastName', 'Last name is required.');
   if (!input.phone.trim() && !input.email.trim()) add('phone', 'Provide a mobile number or an email.');
@@ -102,7 +103,11 @@ function validate(input: ClientInput): Record<string, string[]> {
   if (input.mailingAddress?.zip && !/^\d{4}$/.test(input.mailingAddress.zip)) add('mailingAddress.zip', 'ZIP code must be 4 digits.');
   if (input.status !== 'prospect' && input.clientSince) {
     if (!isValidISODate(input.clientSince) || daysFromToday(input.clientSince) > 0) add('clientSince', 'The issue year can’t be in the future.');
-    else if (input.clientSince < `${FIRST_CLIENT_YEAR}-01-01`) add('clientSince', `The issue year can go back to ${FIRST_CLIENT_YEAR} at the earliest.`);
+    else {
+      // Same rule as the form: 2015 on (orphaned clients: 1980 on); a year already saved for this client always counts.
+      const first = firstIssueYear(input.status, existing && existing.status !== 'prospect' ? existing.clientSince : undefined);
+      if (input.clientSince < `${first}-01-01`) add('clientSince', `The issue year can go back to ${first} at the earliest.`);
+    }
   }
   return e;
 }
@@ -242,7 +247,7 @@ export const mockClients: ClientsApi = {
     simulate(() => {
       const s = getState();
       const c = find(id);
-      const errors = validate(input);
+      const errors = validate(input, c);
       if (Object.keys(errors).length) throw invalid(errors);
       const clash = duplicates(s, input, id).find((d) => normalizePhone(d.phone) === normalizePhone(input.phone) && !!input.phone);
       if (clash) throw invalid({ phone: [`This mobile number already belongs to ${clash.fullName}.`] });

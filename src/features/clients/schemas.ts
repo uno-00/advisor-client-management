@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { ClientDetail, ClientInput, DependentInput } from '@/types/clients';
 import { ageOn, daysFromToday, isValidISODate, todayManila } from '@/lib/manila';
-import { FIRST_CLIENT_YEAR, clientSinceFromYear } from '@/lib/clientSince';
+import { clientSinceFromYear, firstIssueYear } from '@/lib/clientSince';
 
 const currentYear = () => Number(todayManila().slice(0, 4));
 import { isPhMobile } from '@/lib/phone';
@@ -41,12 +41,14 @@ export const clientFormSchema = z
     occupation: optionalText(80),
     employer: optionalText(80),
     incomeBand: z.enum(['', 'below_20k', '20k_50k', '50k_100k', '100k_250k', 'above_250k']),
-    status: z.enum(['prospect', 'active', 'inactive']),
+    status: z.enum(['prospect', 'active', 'orphaned', 'inactive']),
     source: optionalText(60),
     /** Comma-separated in the form; split into an array on submit. */
     tags: z.string().trim().max(300, 'Too many tags'),
     /** Issue year: year their first policy was issued (2015 → this year). Not used for prospects. */
     clientSinceYear: z.string(),
+    /** The issue date already saved for this client (editing): that year is always accepted. Not a field. */
+    savedSince: z.string(),
   })
   .superRefine((v, ctx) => {
     const add = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -64,7 +66,8 @@ export const clientFormSchema = z
     }
     if (v.status !== 'prospect') {
       const y = Number(v.clientSinceYear);
-      if (!Number.isInteger(y) || y < FIRST_CLIENT_YEAR || y > currentYear()) add('clientSinceYear', `Choose a year from ${FIRST_CLIENT_YEAR} to ${currentYear()}`);
+      const first = firstIssueYear(v.status, v.savedSince);
+      if (!Number.isInteger(y) || y < first || y > currentYear()) add('clientSinceYear', `Choose a year from ${first} to ${currentYear()}`);
     }
     const tags = splitTags(v.tags);
     if (tags.length > 20) add('tags', 'Use at most 20 tags');
@@ -77,7 +80,7 @@ export const splitTags = (s: string) => [...new Set(s.split(',').map((t) => t.tr
 
 export const emptyClientForm: ClientFormValues = {
   firstName: '', middleName: '', lastName: '', suffix: '', sex: '', civilStatus: '', birthDate: '', phone: '', email: '',
-  line1: '', city: '', province: '', zip: '', mailingSame: true, mLine1: '', mCity: '', mProvince: '', mZip: '', occupation: '', employer: '', incomeBand: '', status: 'prospect', source: '', tags: '', clientSinceYear: String(currentYear()),
+  line1: '', city: '', province: '', zip: '', mailingSame: true, mLine1: '', mCity: '', mProvince: '', mZip: '', occupation: '', employer: '', incomeBand: '', status: 'prospect', source: '', tags: '', clientSinceYear: String(currentYear()), savedSince: '',
 };
 
 /** `existingSince` keeps the exact date when editing and the year was not changed. */
@@ -98,7 +101,8 @@ export function toClientInput(v: ClientFormValues, existingSince?: string): Clie
     mailingAddress: !v.mailingSame && Object.values(mailing).some(Boolean) ? mailing : undefined,
     occupation: v.occupation || undefined,
     employer: v.employer || undefined,
-    incomeBand: v.incomeBand || undefined,
+    // Monthly income is no longer asked (only occupation and employer); saving clears an old value.
+    incomeBand: undefined,
     status: v.status,
     source: v.source || undefined,
     tags: splitTags(v.tags),
@@ -112,7 +116,8 @@ export function fromClientDetail(c: ClientDetail): ClientFormValues {
     birthDate: c.birthDate, phone: c.phone, email: c.email, line1: c.address?.line1 ?? '', city: c.address?.city ?? '', province: c.address?.province ?? '', zip: c.address?.zip ?? '',
     mailingSame: !c.mailingAddress, mLine1: c.mailingAddress?.line1 ?? '', mCity: c.mailingAddress?.city ?? '', mProvince: c.mailingAddress?.province ?? '', mZip: c.mailingAddress?.zip ?? '',
     occupation: c.occupation ?? '', employer: c.employer ?? '', incomeBand: c.incomeBand ?? '', status: c.status, source: c.source ?? '', tags: c.tags.join(', '),
-    clientSinceYear: c.status === 'prospect' ? String(currentYear()) : c.clientSince.slice(0, 4),
+    clientSinceYear: c.status === 'prospect' || !c.clientSince ? String(currentYear()) : c.clientSince.slice(0, 4),
+    savedSince: c.status === 'prospect' ? '' : (c.clientSince ?? ''),
   };
 }
 

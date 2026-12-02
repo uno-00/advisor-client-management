@@ -31,33 +31,52 @@ class WorkspaceApiTest extends TestCase
         return $u;
     }
 
-    public function test_reviews_deliveries_and_after_sales(): void
+    public function test_after_sales_stages_and_policy_delivery(): void
     {
         $this->seedAdvisor();
-        $rv = $this->postJson('/api/v1/reviews', ['policyId' => $this->policyId, 'dueDate' => Manila::addDays(Manila::today(), 10)])->assertCreated()->json('data.id');
-        $this->postJson('/api/v1/reviews', ['policyId' => $this->policyId, 'dueDate' => Manila::today()])->assertStatus(422)->assertJsonValidationErrors(['policyId']);
-        $this->postJson("/api/v1/reviews/{$rv}/schedule", ['date' => Manila::addDays(Manila::today(), 2)])->assertNoContent();
-        $this->postJson("/api/v1/reviews/{$rv}/complete", ['outcome' => 'ok'])->assertStatus(422);
-        $this->postJson("/api/v1/reviews/{$rv}/complete", ['outcome' => 'Coverage adequate', 'notes' => 'Fine'])->assertNoContent();
-        $this->getJson('/api/v1/reviews?status=completed')->assertJsonPath('data.0.outcome', 'Coverage adequate')->assertJsonPath('data.0.policyNumber', 'PL-500');
-        $this->postJson("/api/v1/reviews/{$rv}/skip", ['reason' => 'Client away'])->assertStatus(409)->assertJsonPath('rule', 'BR-REV-01');
-        $this->postJson("/api/v1/reviews/{$rv}/reopen")->assertNoContent();
+        // a Policy Delivery follow-up is opened automatically for the in-force policy, at "Initial Email"
+        $dl = $this->getJson('/api/v1/after-sales?stage=open')->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.type', 'policy_delivery')->assertJsonPath('data.0.stage', 'initial_email')->assertJsonPath('data.0.clientName', 'Rosa Lim')
+            ->json('data.0.id');
+        $this->postJson("/api/v1/after-sales/{$dl}/stage", ['stage' => 'nope'])->assertStatus(422)->assertJsonValidationErrors(['stage']);
+        $this->postJson("/api/v1/after-sales/{$dl}/stage", ['stage' => 'outstanding_requirement', 'notes' => 'Waiting for the signed acknowledgement'])->assertNoContent();
+        $this->getJson('/api/v1/after-sales?stage=outstanding_requirement')->assertJsonCount(1, 'data')->assertJsonPath('data.0.notes', 'Waiting for the signed acknowledgement');
+        $this->postJson("/api/v1/after-sales/{$dl}/stage", ['stage' => 'completed'])->assertNoContent();
+        $this->getJson('/api/v1/after-sales?stage=open')->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/after-sales?stage=completed')->assertJsonCount(1, 'data')->assertJsonPath('data.0.completedDate', Manila::today());
+        $this->assertSame(Manila::today(), $this->client->fresh()->last_contacted_at?->toDateString());
 
-        // a delivery record is opened automatically for the in-force policy
-        $dl = $this->getJson('/api/v1/deliveries')->assertJsonCount(1, 'data')->assertJsonPath('data.0.status', 'for_delivery')->json('data.0.id');
-        $this->postJson("/api/v1/deliveries/{$dl}/signed", ['name' => 'ack.pdf', 'sizeBytes' => 100, 'mimeType' => 'application/pdf'])->assertStatus(409)->assertJsonPath('rule', 'BR-DLV-02');
-        $this->postJson("/api/v1/deliveries/{$dl}/schedule", ['date' => Manila::addDays(Manila::today(), 1), 'method' => 'courier'])->assertNoContent();
-        $this->postJson("/api/v1/deliveries/{$dl}/delivered", ['date' => Manila::addDays(Manila::today(), 1)])->assertStatus(422);
-        $this->postJson("/api/v1/deliveries/{$dl}/delivered", ['date' => Manila::today()])->assertNoContent();
-        $this->postJson("/api/v1/deliveries/{$dl}/signed", ['name' => 'ack.pdf', 'sizeBytes' => 100, 'mimeType' => 'application/pdf'])->assertNoContent();
-        $this->getJson('/api/v1/deliveries')->assertJsonPath('data.0.status', 'signed_returned')->assertJsonPath('data.0.signedDocumentName', 'ack.pdf');
-
-        $as = $this->postJson('/api/v1/after-sales', ['clientId' => (string) $this->client->id, 'policyId' => $this->policyId, 'type' => 'customer_info_update', 'dueDate' => Manila::addDays(Manila::today(), -1)])->assertCreated()->json('data.id');
-        $this->getJson('/api/v1/after-sales?status=overdue')->assertJsonCount(1, 'data')->assertJsonPath('data.0.type', 'customer_info_update');
-        $this->postJson("/api/v1/after-sales/{$as}/complete", ['notes' => 'Updated address'])->assertNoContent();
-        $this->postJson("/api/v1/after-sales/{$as}/complete")->assertStatus(409);
-        $this->postJson("/api/v1/after-sales/{$as}/reopen")->assertNoContent();
+        $this->postJson('/api/v1/after-sales', ['clientId' => (string) $this->client->id, 'type' => 'service_request', 'stage' => 'pending'])->assertStatus(422)->assertJsonValidationErrors(['type']);
+        $this->postJson('/api/v1/after-sales', ['type' => 'check_in'])->assertStatus(422)->assertJsonValidationErrors(['clientId'])->assertJsonPath('errors.clientId.0', 'Choose the policy insured.');
+        $as = $this->postJson('/api/v1/after-sales', ['clientId' => (string) $this->client->id, 'policyId' => $this->policyId, 'type' => 'customer_info_update', 'stage' => 'pending'])->assertCreated()->json('data.id');
+        $this->getJson('/api/v1/after-sales?stage=pending')->assertJsonCount(1, 'data')->assertJsonPath('data.0.type', 'customer_info_update')->assertJsonPath('data.0.policyNumber', 'PL-500');
         $this->deleteJson("/api/v1/after-sales/{$as}")->assertNoContent();
+        $this->getJson('/api/v1/after-sales')->assertJsonCount(1, 'data');
+    }
+
+    public function test_appointment_status_done_reschedule_cancelled_no_show(): void
+    {
+        $this->seedAdvisor();
+        $this->postJson('/api/v1/appointments', ['type' => 'Lunch', 'clientName' => 'Rosa Lim', 'title' => 'Catch-up', 'date' => Manila::today()])->assertStatus(422)->assertJsonValidationErrors(['type']);
+        $id = $this->postJson('/api/v1/appointments', ['type' => 'Consultation', 'clientName' => 'Rosa Lim', 'title' => 'Retirement consultation', 'date' => Manila::addDays(Manila::today(), 3), 'time' => '14:30'])
+            ->assertCreated()->assertJsonPath('data.status', 'scheduled')->assertJsonPath('data.time', '14:30')->assertJsonPath('data.clientId', (string) $this->client->id)->json('data.id');
+
+        $this->postJson("/api/v1/appointments/{$id}/status", ['status' => 'maybe'])->assertStatus(422)->assertJsonValidationErrors(['status']);
+        $this->postJson("/api/v1/appointments/{$id}/status", ['status' => 'rescheduled'])->assertStatus(422)->assertJsonValidationErrors(['date']);
+        $this->postJson("/api/v1/appointments/{$id}/status", ['status' => 'rescheduled', 'date' => Manila::addDays(Manila::today(), -1)])->assertStatus(422)->assertJsonValidationErrors(['date']);
+        $this->postJson("/api/v1/appointments/{$id}/status", ['status' => 'rescheduled', 'date' => Manila::addDays(Manila::today(), 7), 'time' => '25:00'])->assertStatus(422)->assertJsonValidationErrors(['time']);
+        $this->postJson("/api/v1/appointments/{$id}/status", ['status' => 'rescheduled', 'date' => Manila::addDays(Manila::today(), 7), 'time' => '09:00'])
+            ->assertOk()->assertJsonPath('data.status', 'rescheduled')->assertJsonPath('data.date', Manila::addDays(Manila::today(), 7))->assertJsonPath('data.time', '09:00')->assertJsonPath('data.completed', false);
+
+        foreach (['cancelled', 'no_show', 'done'] as $s) {
+            $this->postJson("/api/v1/appointments/{$id}/status", ['status' => $s])->assertOk()->assertJsonPath('data.status', $s)->assertJsonPath('data.completed', true);
+        }
+        $this->assertSame(Manila::today(), $this->client->fresh()->last_contacted_at?->toDateString());
+        $this->postJson("/api/v1/appointments/{$id}/reopen")->assertOk()->assertJsonPath('data.status', 'scheduled')->assertJsonPath('data.completed', false);
+        $this->getJson('/api/v1/appointments')->assertJsonCount(1, 'data')->assertJsonPath('data.0.type', 'Consultation');
+
+        $this->actingAs(User::factory()->create());
+        $this->postJson("/api/v1/appointments/{$id}/status", ['status' => 'done'])->assertNotFound();
     }
 
     public function test_new_business_with_conditional_medical_exam_and_pipeline(): void
@@ -160,19 +179,20 @@ class WorkspaceApiTest extends TestCase
     public function test_workspace_records_are_isolated_per_advisor(): void
     {
         $this->seedAdvisor();
-        $rv = $this->postJson('/api/v1/reviews', ['policyId' => $this->policyId, 'dueDate' => Manila::today()])->json('data.id');
+        $ap = $this->postJson('/api/v1/appointments', ['type' => 'Policy Review', 'clientName' => 'Rosa Lim', 'title' => 'Policy review', 'date' => Manila::today()])->json('data.id');
+        $as = $this->getJson('/api/v1/after-sales')->json('data.0.id');
         $nb = $this->postJson('/api/v1/new-business', ['clientId' => (string) $this->client->id, 'productName' => 'PRUHealth', 'productType' => 'health', 'apeCents' => 3000000])->json('data.id');
         $op = $this->postJson('/api/v1/pipeline', ['clientId' => (string) $this->client->id, 'title' => 'Education plan', 'expectedPremiumCents' => 5000000, 'stage' => 'lead'])->json('data.id');
 
         $this->actingAs(User::factory()->create());
-        foreach (['/api/v1/reviews', '/api/v1/deliveries', '/api/v1/after-sales', '/api/v1/new-business', '/api/v1/pipeline', '/api/v1/settings/imports', '/api/v1/settings/backups', '/api/v1/settings/audit'] as $url) {
+        foreach (['/api/v1/appointments', '/api/v1/after-sales', '/api/v1/new-business', '/api/v1/pipeline', '/api/v1/settings/imports', '/api/v1/settings/backups', '/api/v1/settings/audit'] as $url) {
             $this->getJson($url)->assertOk()->assertJsonCount(0, 'data');
         }
-        $this->postJson("/api/v1/reviews/{$rv}/reopen")->assertNotFound();
+        $this->postJson("/api/v1/appointments/{$ap}/status", ['status' => 'no_show'])->assertNotFound();
+        $this->postJson("/api/v1/after-sales/{$as}/stage", ['stage' => 'completed'])->assertNotFound();
         $this->postJson("/api/v1/new-business/{$nb}/stage", ['stage' => 'declined'])->assertNotFound();
         $this->deleteJson("/api/v1/pipeline/{$op}")->assertNotFound();
-        $this->postJson('/api/v1/reviews', ['policyId' => $this->policyId, 'dueDate' => Manila::today()])->assertStatus(422);
-        $this->postJson('/api/v1/after-sales', ['clientId' => (string) $this->client->id, 'type' => 'check_in', 'dueDate' => Manila::today()])->assertStatus(422)->assertJsonValidationErrors(['clientId']);
+        $this->postJson('/api/v1/after-sales', ['clientId' => (string) $this->client->id, 'type' => 'check_in', 'stage' => 'pending'])->assertStatus(422)->assertJsonValidationErrors(['clientId']);
         $this->getJson('/api/v1/reports/overview')->assertJsonPath('data.kpis.newPolicies', 0);
     }
 }

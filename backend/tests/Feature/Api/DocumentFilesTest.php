@@ -85,7 +85,7 @@ class DocumentFilesTest extends TestCase
         $this->getJson("/api/v1/documents/{$doc['id']}/file")->assertNotFound();
     }
 
-    public function test_policy_document_receipt_and_signed_delivery_form_are_stored(): void
+    public function test_policy_document_receipt_and_signed_acknowledgement_are_stored(): void
     {
         Storage::fake('local');
         $this->actingAs($u = User::factory()->create());
@@ -108,15 +108,10 @@ class DocumentFilesTest extends TestCase
         $this->deleteJson("/api/v1/payments/installments/{$inst->id}/payments/{$pay['id']}")->assertNoContent();
         Storage::disk('local')->assertMissing($receiptPath);
 
-        // Signed delivery acknowledgement; a new one replaces the old file.
-        $dl = $this->getJson('/api/v1/deliveries')->json('data.0.id');
-        $this->postJson("/api/v1/deliveries/{$dl}/delivered", ['date' => Manila::today()])->assertNoContent();
-        $this->postJson("/api/v1/deliveries/{$dl}/signed", ['name' => 'ack.pdf', 'sizeBytes' => strlen(self::PDF), 'mimeType' => 'application/pdf', 'content' => $this->dataUrl(self::PDF)])->assertNoContent();
-        $first = Document::where('category', 'signed_acknowledgement')->value('stored_path');
-        $url = $this->getJson('/api/v1/deliveries')->json('data.0.signedDocumentUrl');
-        $this->get($url)->assertOk();
-        $this->postJson("/api/v1/deliveries/{$dl}/signed", ['name' => 'ack2.pdf', 'sizeBytes' => strlen(self::PDF), 'mimeType' => 'application/pdf', 'content' => $this->dataUrl(self::PDF)])->assertNoContent();
-        Storage::disk('local')->assertMissing($first);
+        // The signed delivery acknowledgement is kept with the policy documents (Policy Delivery is an After Sales follow-up now).
+        $ack = $this->postJson("/api/v1/policies/{$id}/documents", ['name' => 'ack.pdf', 'category' => 'signed_acknowledgement', 'sizeBytes' => strlen(self::PDF), 'mimeType' => 'application/pdf', 'content' => $this->dataUrl(self::PDF)])
+            ->assertCreated()->assertJsonPath('data.category', 'signed_acknowledgement')->json('data');
+        $this->get($ack['fileUrl'])->assertOk();
         $this->assertSame(1, Document::where('category', 'signed_acknowledgement')->count());
     }
 

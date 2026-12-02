@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
+import { useForm, type FieldErrors, type UseFormRegisterReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle } from 'lucide-react';
 import { Drawer } from '@/components/ui/Drawer';
@@ -10,14 +10,22 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { useToast } from '@/context/ToastContext';
 import { applyServerErrors, isApiError, userMessage } from '@/services';
 import { dayOffset } from '@/lib/manila';
-import { clientSinceYears } from '@/lib/clientSince';
+import { clientSinceYears, firstIssueYear } from '@/lib/clientSince';
 import { formatPhone } from '@/lib/phone';
 import type { ClientDetail, ClientRow } from '@/types/clients';
 import { useCreateClient, useUpdateClient } from '../hooks';
-import { CIVIL_LABEL, INCOME_LABEL, SEX_LABEL, SOURCES, STATUS_LABEL } from '../constants';
+import { CIVIL_LABEL, SEX_LABEL, SOURCES, STATUS_LABEL } from '../constants';
 import { clientFormSchema, emptyClientForm, fromClientDetail, toClientInput, type ClientFormValues } from '../schemas';
 
 const FORM_ID = 'client-form';
+
+/** Names for the "check these fields" message when a save is blocked. */
+const FIELD_LABEL: Partial<Record<keyof ClientFormValues, string>> = {
+  firstName: 'First name', lastName: 'Last name', middleName: 'Middle name', suffix: 'Suffix', birthDate: 'Birth date', sex: 'Sex', civilStatus: 'Civil status',
+  phone: 'Mobile number', email: 'Email', line1: 'Address', city: 'City / municipality', province: 'Province', zip: 'ZIP code',
+  mLine1: 'Mailing address', mCity: 'Mailing city', mProvince: 'Mailing province', mZip: 'Mailing ZIP code', occupation: 'Occupation', employer: 'Employer',
+  status: 'Status', clientSinceYear: 'Issue year', source: 'Source', tags: 'Tags',
+};
 
 /** API validation keys that differ from this form's field names. */
 const SERVER_FIELD: Record<string, keyof ClientFormValues> = {
@@ -73,6 +81,9 @@ export function ClientFormDrawer({ open, onClose, client, onSaved }: Props) {
   }, [open, client, reset]);
 
   const status = watch('status');
+  const savedSince = watch('savedSince');
+  // A source saved elsewhere (e.g. "Import" from a CSV import) stays selectable instead of showing as blank.
+  const source = client?.source;
   const mailingSame = watch('mailingSame');
   const err = (k: keyof ClientFormValues) => errors[k]?.message;
   const reg = (k: keyof ClientFormValues): UseFormRegisterReturn => register(k);
@@ -101,6 +112,12 @@ export function ClientFormDrawer({ open, onClose, client, onSaved }: Props) {
     }
   };
 
+  // A blocked save names the fields to fix (some sit further down the form), instead of silently doing nothing.
+  const invalid = (errs: FieldErrors<ClientFormValues>) => {
+    const names = (Object.keys(errs) as (keyof ClientFormValues)[]).map((k) => FIELD_LABEL[k] ?? k);
+    setFormError(`Not saved yet. Please check: ${names.join(', ')}.`);
+  };
+
   const close = () => {
     if (isDirty && !window.confirm('Discard your unsaved changes?')) return;
     onClose();
@@ -124,7 +141,7 @@ export function ClientFormDrawer({ open, onClose, client, onSaved }: Props) {
         </>
       }
     >
-      <form id={FORM_ID} onSubmit={handleSubmit((v) => save(v))} className="space-y-6" noValidate>
+      <form id={FORM_ID} onSubmit={handleSubmit((v) => save(v), invalid)} className="space-y-6" noValidate>
         {formError && (
           <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
             {formError}
@@ -174,16 +191,16 @@ export function ClientFormDrawer({ open, onClose, client, onSaved }: Props) {
           <Field label="Birth date" htmlFor="birthDate" required={status !== 'prospect'} error={err('birthDate')} hint={status === 'prospect' ? 'Recommended — needed to send birthday greetings' : undefined}>
             <Input id="birthDate" type="date" max={dayOffset(-1)} error={err('birthDate')} {...reg('birthDate')} />
           </Field>
-          <Field label="Sex" htmlFor="sex">
-            <Select id="sex" {...reg('sex')}>
+          <Field label="Sex" htmlFor="sex" error={err('sex')}>
+            <Select id="sex" error={err('sex')} {...reg('sex')}>
               <option value="">Not stated</option>
               {Object.entries(SEX_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
               ))}
             </Select>
           </Field>
-          <Field label="Civil status" htmlFor="civilStatus">
-            <Select id="civilStatus" {...reg('civilStatus')}>
+          <Field label="Civil status" htmlFor="civilStatus" error={err('civilStatus')}>
+            <Select id="civilStatus" error={err('civilStatus')} {...reg('civilStatus')}>
               <option value="">Not stated</option>
               {Object.entries(CIVIL_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
@@ -204,11 +221,11 @@ export function ClientFormDrawer({ open, onClose, client, onSaved }: Props) {
               <Input id="line1" placeholder="House no., street, barangay" error={err('line1')} {...reg('line1')} />
             </Field>
           </div>
-          <Field label="City / municipality" htmlFor="city">
-            <Input id="city" {...reg('city')} />
+          <Field label="City / municipality" htmlFor="city" error={err('city')}>
+            <Input id="city" error={err('city')} {...reg('city')} />
           </Field>
-          <Field label="Province" htmlFor="province">
-            <Input id="province" {...reg('province')} />
+          <Field label="Province" htmlFor="province" error={err('province')}>
+            <Input id="province" error={err('province')} {...reg('province')} />
           </Field>
           <Field label="ZIP code" htmlFor="zip" error={err('zip')}>
             <Input id="zip" inputMode="numeric" maxLength={4} error={err('zip')} {...reg('zip')} />
@@ -223,11 +240,11 @@ export function ClientFormDrawer({ open, onClose, client, onSaved }: Props) {
                   <Input id="mLine1" placeholder="House no., street, barangay" error={err('mLine1')} {...reg('mLine1')} />
                 </Field>
               </div>
-              <Field label="Mailing city / municipality" htmlFor="mCity">
-                <Input id="mCity" {...reg('mCity')} />
+              <Field label="Mailing city / municipality" htmlFor="mCity" error={err('mCity')}>
+                <Input id="mCity" error={err('mCity')} {...reg('mCity')} />
               </Field>
-              <Field label="Mailing province" htmlFor="mProvince">
-                <Input id="mProvince" {...reg('mProvince')} />
+              <Field label="Mailing province" htmlFor="mProvince" error={err('mProvince')}>
+                <Input id="mProvince" error={err('mProvince')} {...reg('mProvince')} />
               </Field>
               <Field label="Mailing ZIP code" htmlFor="mZip" error={err('mZip')}>
                 <Input id="mZip" inputMode="numeric" maxLength={4} error={err('mZip')} {...reg('mZip')} />
@@ -236,27 +253,17 @@ export function ClientFormDrawer({ open, onClose, client, onSaved }: Props) {
           )}
         </Section>
 
-        <Section title="Occupation & income">
+        <Section title="Occupation">
           <Field label="Occupation" htmlFor="occupation" error={err('occupation')}>
             <Input id="occupation" error={err('occupation')} {...reg('occupation')} />
           </Field>
           <Field label="Employer" htmlFor="employer" error={err('employer')}>
             <Input id="employer" error={err('employer')} {...reg('employer')} />
           </Field>
-          <div className="sm:col-span-2">
-            <Field label="Monthly income" htmlFor="incomeBand" hint="Optional and kept private. Used only for needs analysis.">
-              <Select id="incomeBand" {...reg('incomeBand')}>
-                <option value="">Prefer not to say</option>
-                {Object.entries(INCOME_LABEL).map(([k, v]) => (
-                  <option key={k} value={k}>{v}</option>
-                ))}
-              </Select>
-            </Field>
-          </div>
         </Section>
 
         <Section title="Status">
-          <Field label="Status" htmlFor="status" required>
+          <Field label="Status" htmlFor="status" required error={err('status')} hint={status === 'orphaned' ? 'Inherited from an advisor who left; treated like an active client' : undefined}>
             <Select id="status" {...reg('status')}>
               {Object.entries(STATUS_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>{v}</option>
@@ -266,16 +273,16 @@ export function ClientFormDrawer({ open, onClose, client, onSaved }: Props) {
           {status !== 'prospect' && (
             <Field label="Issue year" htmlFor="clientSinceYear" required error={err('clientSinceYear')} hint="Year their first policy was issued">
               <Select id="clientSinceYear" error={err('clientSinceYear')} {...reg('clientSinceYear')}>
-                {clientSinceYears().map((y) => (
+                {clientSinceYears(undefined, firstIssueYear(status, savedSince)).map((y) => (
                   <option key={y} value={y}>{y}</option>
                 ))}
               </Select>
             </Field>
           )}
-          <Field label="Source" htmlFor="source">
-            <Select id="source" {...reg('source')}>
+          <Field label="Source" htmlFor="source" error={err('source')}>
+            <Select id="source" error={err('source')} {...reg('source')}>
               <option value="">—</option>
-              {SOURCES.map((s) => (
+              {(source && !SOURCES.includes(source) ? [...SOURCES, source] : SOURCES).map((s) => (
                 <option key={s}>{s}</option>
               ))}
             </Select>

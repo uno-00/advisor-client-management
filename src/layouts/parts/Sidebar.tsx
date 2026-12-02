@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { NavLink } from 'react-router-dom';
 import { ChevronsLeft, ChevronsRight, X } from 'lucide-react';
 import { navSections } from '@/config/navigation';
@@ -68,7 +69,7 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
                         className={({ isActive }) =>
                           cn(
                             'group relative flex items-center gap-3 rounded-lg text-[13.5px] font-medium transition-colors',
-                            compact ? 'h-10 justify-center' : 'h-9 px-3',
+                            compact ? 'h-10 justify-center' : 'min-h-9 px-3 py-2',
                             isActive ? 'bg-slate-100 text-slate-900' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900',
                           )
                         }
@@ -77,7 +78,8 @@ export function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile
                           <>
                             {isActive && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-gold-500" />}
                             <Icon className={cn('h-[18px] w-[18px] shrink-0', isActive ? 'text-gold-600' : 'text-slate-400 group-hover:text-slate-700')} />
-                            {!compact && <span className="truncate">{item.label}</span>}
+                            {/* Long labels (Appointments/Meetings/Consultation) wrap after a slash instead of being cut off. */}
+                            {!compact && <span className="min-w-0 leading-snug">{item.label.split('/').map((part, i, all) => <Fragment key={part}>{part}{i < all.length - 1 && <>/<wbr /></>}</Fragment>)}</span>}
                             {badge > 0 &&
                               (compact ? (
                                 <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-gold-500" />
